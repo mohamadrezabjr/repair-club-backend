@@ -55,39 +55,78 @@ class CarWriteSerializer(serializers.ModelSerializer):
         ]
         validators = []
         
+    PLATE_FIELDS = ('plate_first', 'plate_letter', 'plate_second', 'plate_region')
+
+    def validate_plate_letter(self, value):
+        if value in (None, ''):
+            return value
+        valid_letters = {code for code, _ in Car.PLATE_LETTERS}
+        if value not in valid_letters:
+            raise serializers.ValidationError('حرف پلاک معتبر نیست.')
+        return value
+
+    @staticmethod
+    def _resolve_model(model_data):
+        """مدل موجود ({id}) یا ساخت مدل جدید؛ اگر داده‌ای نیامده باشد None."""
+        if not model_data or (not model_data.get('id') and not model_data.get('model')):
+            return None
+        return CarModelWriteSerializer().get_or_create_model(model_data)
+
+    @staticmethod
+    def _resolve_owner(owner_data):
+        """مالک با شماره تلفن پیدا یا (با رمز موقت) ساخته می‌شود؛ بدون شماره → None."""
+        if not owner_data or not owner_data.get('phone'):
+            return None
+        serializer = UserTempCreateSerializer(data=owner_data)
+        serializer.is_valid(raise_exception=True)
+        return serializer.save()
+
     @transaction.atomic
     def create(self, validated_data):
-        model_data = validated_data.pop('model')
-        model_obj = CarModelWriteSerializer().get_or_create_model(model_data)
-        validated_data['model'] = model_obj
+        validated_data.pop('id', None)
+        plate = {f: validated_data.pop(f, None) for f in self.PLATE_FIELDS}
+        if any(v in (None, '') for v in plate.values()):
+            raise serializers.ValidationError({'plate': 'پلاک کامل وارد نشده است.'})
 
-        owner_data = validated_data.pop('owner')
-        owner_id = owner_data.pop('id', None)
-        if owner_id:
-            try:
-                owner = User.objects.get(id=owner_id)
-                validated_data['owner'] = owner
-            except User.DoesNotExist:
-                raise serializers.ValidationError(f'Owner with id {owner_id} does not exist')
-        else:
-            serializer = UserTempCreateSerializer(data=owner_data)
-            print("owner_data:", owner_data)
-            serializer.is_valid()
-            validated_data['owner'] = serializer.save()
-        
-        plate_first = validated_data.pop('plate_first')
-        plate_letter = validated_data.pop('plate_letter')
-        plate_second = validated_data.pop('plate_second')
-        plate_region = validated_data.pop('plate_region')
-        car, created = Car.objects.get_or_create(
-            plate_first=plate_first,
-            plate_letter=plate_letter,
-            plate_second=plate_second,
-            plate_region=plate_region,
-            defaults=validated_data
-        )
-        return car
-        
+        # اگر خودرو با همین پلاک قبلاً ثبت شده، همان را برمی‌گردانیم
+        # (و مدل/مالک اضافه‌ای نمی‌سازیم).
+        existing = Car.objects.filter(**plate).first()
+        if existing:
+            return existing
+
+        validated_data['model'] = self._resolve_model(validated_data.pop('model', None))
+        validated_data['owner'] = self._resolve_owner(validated_data.pop('owner', None))
+        return Car.objects.create(**plate, **validated_data)
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        validated_data.pop('id', None)
+
+        if 'model' in validated_data:
+            model_obj = self._resolve_model(validated_data.pop('model'))
+            if model_obj is not None:
+                instance.model = model_obj
+
+        if 'owner' in validated_data:
+            owner_obj = self._resolve_owner(validated_data.pop('owner'))
+            if owner_obj is not None:
+                instance.owner = owner_obj
+
+        plate = {f: validated_data.pop(f) for f in self.PLATE_FIELDS if validated_data.get(f) not in (None, '')}
+        if plate:
+            new_plate = {f: plate.get(f, getattr(instance, f)) for f in self.PLATE_FIELDS}
+            if Car.objects.filter(**new_plate).exclude(pk=instance.pk).exists():
+                raise serializers.ValidationError({'plate': 'خودروی دیگری با این پلاک ثبت شده است.'})
+            for f, v in plate.items():
+                setattr(instance, f, v)
+        for f in self.PLATE_FIELDS:
+            validated_data.pop(f, None)
+
+        for attr, value in validated_data.items():
+            setattr(instance, attr, value)
+        instance.save()
+        return instance
+
     def get_or_create_car(self, validated_data):
         car_id = validated_data.get('id', None)
         if car_id:

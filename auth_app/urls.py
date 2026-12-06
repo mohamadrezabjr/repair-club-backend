@@ -1,13 +1,15 @@
 from django.urls import path
-from rest_framework_simplejwt.views import TokenObtainPairView
-from auth_app.views.user import user_register, UserTempCreateAPIView, auth_me, SearchUserAPIView
-from auth_app.views.token import SafeTokenRefreshView
+from auth_app.views.user import UserTempCreateAPIView, auth_me, SearchUserAPIView, \
+    StaffUserListCreateAPIView, StaffUserDetailAPIView
+from auth_app.views.token import SafeTokenRefreshView, PanelTokenObtainPairView
 
 urlpatterns = [
-    path('login/', TokenObtainPairView.as_view(), name="login"),
+    path('login/', PanelTokenObtainPairView.as_view(), name="login"),
     path('refresh/', SafeTokenRefreshView.as_view(), name="refresh"),
-    path('register/', user_register, name="register"),
+    # ثبت‌نام عمومی نداریم: کاربران پنل را فقط مدیر از staff-users/ می‌سازد
     path('temp-register/', UserTempCreateAPIView.as_view(), name="temp-register"),
     path('auth_me/', auth_me, name="auth_me"),
     path('users/search-by-phone/<str:phone>/', SearchUserAPIView.as_view(), name="search"),
+    path('staff-users/', StaffUserListCreateAPIView.as_view(), name="staff-users"),
+    path('staff-users/<uuid:pk>/', StaffUserDetailAPIView.as_view(), name="staff-user-detail"),
 ]

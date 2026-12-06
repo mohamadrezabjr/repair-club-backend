@@ -1,5 +1,5 @@
 from rest_framework import serializers
-from inventory_app.models import Product, ProductType, ProductOrder
+from inventory_app.models import Product, ProductType, ProductOrder, StockAdjustment
 from django.db import transaction
 
 class ProductTypeSerializer(serializers.ModelSerializer):
@@ -33,7 +33,10 @@ class ProductWriteSerializer(serializers.ModelSerializer):
     purchase_price = serializers.BigIntegerField(required=False, allow_null=True)
     selling_price = serializers.BigIntegerField(required=False, allow_null=True)
     stock = serializers.IntegerField(required=False, allow_null=True)
-    
+    # علت تغییر موجودی هنگام ویرایش دستی (در کاردکس ثبت می‌شود)
+    adjust_reason = serializers.CharField(required=False, allow_blank=True, write_only=True)
+    adjust_note = serializers.CharField(required=False, allow_blank=True, write_only=True)
+
     class Meta:
         model = Product
         fields = '__all__'
@@ -55,6 +58,14 @@ class ProductWriteSerializer(serializers.ModelSerializer):
             product_type_obj = ProductTypeSerializer().get_or_create_product_type(product_type_data)
 
         validated_data['product_type'] = product_type_obj
+        if not validated_data.get('name'):
+            raise serializers.ValidationError({'name': 'نام کالا الزامی است.'})
+        if validated_data.get('selling_price') is None:
+            raise serializers.ValidationError({'selling_price': 'قیمت فروش کالا الزامی است.'})
+        if validated_data.get('stock') is None:
+            validated_data['stock'] = 0
+        validated_data.pop('adjust_reason', None)
+        validated_data.pop('adjust_note', None)
         return Product.objects.create(**validated_data)
 
     @transaction.atomic
@@ -73,12 +84,53 @@ class ProductWriteSerializer(serializers.ModelSerializer):
             else:
                 instance.product_type = None
 
-        for attr in ('name', 'selling_price', 'purchase_price', 'stock', 'description'):
+        for attr in ('name', 'selling_price', 'purchase_price', 'description'):
             if attr in validated_data and validated_data[attr] is not None:
                 setattr(instance, attr, validated_data[attr])
+        for attr in ('code', 'location'):
+            if attr in validated_data:
+                setattr(instance, attr, (validated_data[attr] or '').strip())
+        # حد سفارش را می‌توان خالی هم کرد (برگشت به آستانه‌ی پیش‌فرض)
+        if 'reorder_level' in validated_data:
+            instance.reorder_level = validated_data['reorder_level']
 
         instance.save()
+
+        # تغییر دستی موجودی دیگر بی‌صدا بازنویسی نمی‌شود؛ به‌صورت اصلاحیه در کاردکس می‌آید.
+        new_stock = validated_data.get('stock')
+        if new_stock is not None and new_stock != instance.stock:
+            from inventory_app.services import adjust_stock
+            request = self.context.get('request')
+            adjust_stock(
+                instance,
+                new_stock=new_stock,
+                reason=validated_data.get('adjust_reason') or 'count',
+                note=validated_data.get('adjust_note') or 'ویرایش کالا',
+                user=getattr(request, 'user', None),
+            )
+            instance.refresh_from_db()
         return instance
+
+
+class StockAdjustmentSerializer(serializers.ModelSerializer):
+    reason_label = serializers.CharField(source='get_reason_display', read_only=True)
+    product_name = serializers.CharField(source='product.name', read_only=True)
+    created_by_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = StockAdjustment
+        fields = ['id', 'product', 'product_name', 'delta', 'stock_after', 'reason', 'reason_label',
+                  'note', 'created_by', 'created_by_name', 'created_at']
+        read_only_fields = ['stock_after', 'created_by', 'created_at']
+
+    def get_created_by_name(self, obj):
+        u = obj.created_by
+        if not u:
+            return None
+        prof = getattr(u, 'profile', None)
+        name = ' '.join(filter(None, [getattr(prof, 'first_name', None), getattr(prof, 'last_name', None)]))
+        return name or u.phone
+
 
 class ProductOrderReadSerializer(serializers.ModelSerializer):
     product = ProductReadSerializer(read_only=True)
@@ -89,10 +141,16 @@ class ProductOrderReadSerializer(serializers.ModelSerializer):
 
 class ProductOrderWriteSerializer(serializers.ModelSerializer):
     product = ProductWriteSerializer()
-    
+
     class Meta:
         model = ProductOrder
         fields = '__all__'
+        read_only_fields = ['unit_price', 'unit_purchase_price']
+
+    def validate_quantity(self, value):
+        if value is None or value <= 0:
+            raise serializers.ValidationError('تعداد باید بزرگ‌تر از صفر باشد.')
+        return value
 
     @transaction.atomic
     def create(self, validated_data):
@@ -108,11 +166,18 @@ class ProductOrderWriteSerializer(serializers.ModelSerializer):
         product.save()
 
         validated_data['product'] = product
+        validated_data['unit_price'] = product.selling_price
+        validated_data['unit_purchase_price'] = product.purchase_price
 
         return super().create(validated_data)
 
     @transaction.atomic
     def update(self, instance, validated_data):
+        # کالای یک سفارش بعد از ثبت عوض نمی‌شود؛ فقط تعداد.
+        validated_data.pop('product', None)
+        if instance.product is None or not instance.affects_stock:
+            # سفارش بدون کالا یا سابقه‌ی قدیمی: فقط تعداد عوض می‌شود، انبار دست نمی‌خورد
+            return super().update(instance, validated_data)
         product = Product.objects.select_for_update().get(pk=instance.product.pk)
 
         new_quantity = validated_data.get('quantity', instance.quantity)

@@ -225,3 +225,5 @@ files
 .idea/**/usage.statistics.xml
 .idea/**/dictionaries
 .idea/**/shelf
+backups/
+.dev-admin-credentials

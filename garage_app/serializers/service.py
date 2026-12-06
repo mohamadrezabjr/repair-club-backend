@@ -22,7 +22,8 @@ class ServiceWriteSerializer(serializers.ModelSerializer):
             except Service.DoesNotExist:
                 raise serializers.ValidationError("Service does not exist")
                 
-        products_needed_data = validated_data.pop('products_needed')
+        validated_data.pop('id', None)
+        products_needed_data = validated_data.pop('products_needed', None) or []
         products_needed_to_add = []
 
         for product_data in products_needed_data:
@@ -31,8 +32,24 @@ class ServiceWriteSerializer(serializers.ModelSerializer):
         service = Service.objects.create(**validated_data)
         if products_needed_to_add:
             service.products_needed.set(products_needed_to_add)
-        service.save()
         return service
+
+    def create(self, validated_data):
+        validated_data.pop('id', None)
+        return self.get_or_create_service(validated_data)
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        validated_data.pop('id', None)
+        products_needed_data = validated_data.pop('products_needed', None)
+        for attr, value in validated_data.items():
+            setattr(instance, attr, value)
+        instance.save()
+        if products_needed_data is not None:
+            instance.products_needed.set([
+                ProductTypeSerializer().get_or_create_product_type(p) for p in products_needed_data
+            ])
+        return instance
 
     class Meta:
         model = Service
@@ -58,6 +75,10 @@ class ServiceOrderWriteSerializer(serializers.ModelSerializer):
     service = ServiceWriteSerializer()
     staff = serializers.PrimaryKeyRelatedField(queryset=Staff.objects.all(), many=True, required=False, allow_null=True)
 
+    def validate_price(self, value):
+        if value is not None and value < 0:
+            raise serializers.ValidationError('مبلغ نمی‌تواند منفی باشد.')
+        return value
 
     @transaction.atomic
     def save_nested(self, validated_data):
@@ -77,6 +98,23 @@ class ServiceOrderWriteSerializer(serializers.ModelSerializer):
         if staff_data:
             service_order.staff.set(staff_data)
         return service_order
+
+    def create(self, validated_data):
+        validated_data.pop('id', None)
+        return self.save_nested(validated_data)
+
+    @transaction.atomic
+    def update(self, instance, validated_data):
+        # سرویسِ پایه‌ی یک سفارش بعد از ثبت عوض نمی‌شود؛ فقط فیلدهای خود سفارش.
+        validated_data.pop('id', None)
+        validated_data.pop('service', None)
+        staff_data = validated_data.pop('staff', None)
+        for attr, value in validated_data.items():
+            setattr(instance, attr, value)
+        instance.save()
+        if staff_data is not None:
+            instance.staff.set(staff_data)
+        return instance
 
     class Meta:
         model = ServiceOrder

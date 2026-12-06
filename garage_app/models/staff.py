@@ -19,6 +19,7 @@ class Staff(models.Model):
     phone = models.CharField(max_length=11, blank=True, null=True, verbose_name="شماره تماس")
     role = models.ForeignKey(StaffRole, on_delete=models.SET_NULL, null=True, blank=True, related_name="staff_members", verbose_name="نقش")
     is_active = models.BooleanField(default=True, verbose_name="فعال")
+    commission_percent = models.PositiveSmallIntegerField(default=0, verbose_name="درصد کمیسیون از سرویس‌ها")
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

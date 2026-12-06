@@ -1,3 +1,4 @@
+from config.permissions import StaffPermission
 from rest_framework import generics
 from rest_framework.permissions import IsAuthenticated, IsAdminUser
 from garage_app.models.staff import Staff, StaffRole
@@ -6,19 +7,19 @@ from garage_app.serializers.staff import StaffReadSerializer, StaffWriteSerializ
 
 class StaffRoleListCreateAPIView(generics.ListCreateAPIView):
     queryset = StaffRole.objects.all()
-    permission_classes = [IsAuthenticated, IsAdminUser]
+    permission_classes = [StaffPermission]
     serializer_class = StaffRoleSerializer
 
 
 class StaffRoleRetrieveUpdateDestroyAPIView(generics.RetrieveUpdateDestroyAPIView):
     queryset = StaffRole.objects.all()
-    permission_classes = [IsAuthenticated, IsAdminUser]
+    permission_classes = [StaffPermission]
     serializer_class = StaffRoleSerializer
 
 
 class StaffListCreateAPIView(generics.ListCreateAPIView):
     queryset = Staff.objects.filter(is_active=True)
-    permission_classes = [IsAuthenticated, IsAdminUser]
+    permission_classes = [StaffPermission]
 
     def get_serializer_class(self):
         if self.request.method == 'POST':
@@ -28,7 +29,7 @@ class StaffListCreateAPIView(generics.ListCreateAPIView):
 
 class StaffRetrieveUpdateDestroyAPIView(generics.RetrieveUpdateDestroyAPIView):
     queryset = Staff.objects.all()
-    permission_classes = [IsAuthenticated, IsAdminUser]
+    permission_classes = [StaffPermission]
 
     def get_serializer_class(self):
         if self.request.method in ['PUT', 'PATCH']:

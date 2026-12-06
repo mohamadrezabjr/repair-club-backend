@@ -1,29 +1,20 @@
 from rest_framework import status, permissions
-from rest_framework.decorators import api_view
+from config.permissions import GaragePermission, AdminOnly
+from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 from drf_spectacular.utils import extend_schema
 from rest_framework import generics
 from auth_app.models import User
-from auth_app.serializers.user import UserRegisterSerializer, UserTempCreateSerializer, UserSerializer
+from auth_app.serializers.user import UserTempCreateSerializer, UserSerializer
 
-
-@extend_schema(
-    request=UserRegisterSerializer,
-)
-@api_view(['POST'])
-def user_register(request):
-    serializer = UserRegisterSerializer(data=request.data)
-    if serializer.is_valid():
-        data = serializer.save()
-        return Response(data, status=status.HTTP_201_CREATED)
-    return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
 class UserTempCreateAPIView(generics.CreateAPIView):
     serializer_class = UserTempCreateSerializer
     queryset = User.objects.all()
-    permission_classes = (permissions.IsAuthenticated, permissions.IsAdminUser)
+    permission_classes = [GaragePermission]
 
 @api_view(['GET'])
+@permission_classes([permissions.AllowAny])
 def auth_me(request):
     if request.user.is_authenticated:
         data = UserSerializer(request.user).data
@@ -33,10 +24,33 @@ def auth_me(request):
 class SearchUserAPIView(generics.ListAPIView):
     serializer_class = UserSerializer
     queryset = User.objects.all().select_related('profile')
-    permission_classes = (permissions.IsAuthenticated, permissions.IsAdminUser)
+    permission_classes = [GaragePermission]
     def get_queryset(self):
         queryset = super().get_queryset()
         q = self.kwargs.get('phone')
         if q:
             queryset = queryset.filter(phone__icontains=q)
-        return queryset
+        # پیشنهادهای هنگام تایپ: حداکثر ۱۰ نتیجه
+        return queryset.order_by('phone')[:10]
+
+from django.db.models import Q  # noqa: E402
+from auth_app.serializers.staff_user import StaffUserSerializer  # noqa: E402
+from config.permissions import ASSIGNABLE_ROLES  # noqa: E402
+
+
+class StaffUserListCreateAPIView(generics.ListCreateAPIView):
+    """کاربران پنل: مدیرها و کاربرانی که نقش پذیرش/حسابدار دارند."""
+    serializer_class = StaffUserSerializer
+    permission_classes = [AdminOnly]
+
+    def get_queryset(self):
+        return (
+            User.objects.filter(Q(is_staff=True) | Q(is_superuser=True) | Q(groups__name__in=ASSIGNABLE_ROLES))
+            .distinct().select_related('profile').order_by('phone')
+        )
+
+
+class StaffUserDetailAPIView(generics.RetrieveUpdateAPIView):
+    serializer_class = StaffUserSerializer
+    permission_classes = [AdminOnly]
+    queryset = User.objects.all().select_related('profile')

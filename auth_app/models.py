@@ -25,8 +25,12 @@ class User(AbstractUser):
 
     @property
     def role(self):
-        if self.is_superuser or self.is_staff:
-            return 'admin'
+        """admin | reception | accountant | user — بر اساس is_staff و گروه‌ها."""
+        from config.permissions import user_roles
+        roles = user_roles(self)
+        for r in ('admin', 'reception', 'accountant'):
+            if r in roles:
+                return r
         return 'user'
 
     def __str__(self):

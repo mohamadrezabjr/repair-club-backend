@@ -24,17 +24,26 @@ class Car(models.Model):
         ("ث", "ث"),
         ("ج", "ج"),
         ("د", "د"),
+        ("ز", "ز"),
+        ("ژ", "ژ"),
         ("س", "س"),
+        ("ش", "ش"),
         ("ص", "ص"),
         ("ط", "ط"),
         ("ع", "ع"),
+        ("ف", "ف"),
         ("ق", "ق"),
+        ("ک", "ک"),
+        ("گ", "گ"),
         ("ل", "ل"),
         ("م", "م"),
         ("ن", "ن"),
         ("و", "و"),
         ("ه", "ه"),
         ("ی", "ی"),
+        ("D", "D (سیاسی)"),
+        ("S", "S (کنسولی/خدمات)"),
+        ("معلولین", "معلولین"),
     ]
     owner = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True)
     model = models.ForeignKey(CarModel, on_delete=models.SET_NULL, null=True, blank=True)
@@ -44,7 +53,7 @@ class Car(models.Model):
     last_mileage = models.IntegerField(null=True, blank=True)
 
     plate_first = models.PositiveIntegerField(validators=[MaxValueValidator(99)])
-    plate_letter = models.CharField(choices=PLATE_LETTERS, max_length=4)
+    plate_letter = models.CharField(choices=PLATE_LETTERS, max_length=10)
     plate_second = models.PositiveIntegerField(validators=[MaxValueValidator(999)])
     plate_region = models.PositiveIntegerField(validators=[MaxValueValidator(99)])
 

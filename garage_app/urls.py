@@ -1,15 +1,18 @@
 from django.urls import path
 from garage_app.views.car import CarListCreateAPIView, CarRetrieveUpdateDestroyAPIView, CarModelListCreateAPIView, \
-    CarModelRetrieveUpdateDestroyAPIView, car_is_in_garage, CarSearchAPIView
+    CarModelRetrieveUpdateDestroyAPIView, car_is_in_garage, CarSearchAPIView, CarHistoryAPIView
 from garage_app.views.service import ServiceRetrieveUpdateDestroyAPIView, ServiceListCreateAPIView, \
     ServiceOrderListCreateAPIView, ServiceOrderRetrieveUpdateDestroyAPIView
 from garage_app.views.staff import StaffListCreateAPIView, StaffRetrieveUpdateDestroyAPIView, StaffRoleListCreateAPIView, StaffRoleRetrieveUpdateDestroyAPIView
-from garage_app.views.visit import VisitListCreateAPIView, VistRetrieveUpdateDestroyAPIView, VisitAddOrdersAPIView, VisitSearchAPIView
+from garage_app.views.plate import PlateRecognizeAPIView
+from garage_app.views.visit_import import VisitImportAPIView
+from garage_app.views.visit import VisitListCreateAPIView, VistRetrieveUpdateDestroyAPIView, VisitAddOrdersAPIView, VisitSearchAPIView, VisitIssueInvoiceAPIView, VisitPhotoUploadAPIView, VisitPhotoDeleteAPIView
 
 urlpatterns = [
     path('cars/', CarListCreateAPIView.as_view(), name="car_list"),
     path('cars/<int:pk>', CarRetrieveUpdateDestroyAPIView.as_view(), name="car_retrieve"),
     path('cars/search/', CarSearchAPIView.as_view(), name="car_search"),
+    path('cars/<int:pk>/history/', CarHistoryAPIView.as_view(), name="car_history"),
 
     path('models/', CarModelListCreateAPIView.as_view(), name="car_model_list_create"),
     path('models/<int:pk>', CarModelRetrieveUpdateDestroyAPIView.as_view(), name="car_model_retrieve_update_destroy"),
@@ -25,10 +28,15 @@ urlpatterns = [
     path('staff/roles/', StaffRoleListCreateAPIView.as_view(), name="staff_role_list_create"),
     path('staff/roles/<int:pk>/', StaffRoleRetrieveUpdateDestroyAPIView.as_view(), name="staff_role_retrieve_update_destroy"),
 
+    path('visits/import/', VisitImportAPIView.as_view(), name="visit_import"),
     path('visits/search/', VisitSearchAPIView.as_view(), name="visit_search"),
     path('visits/', VisitListCreateAPIView.as_view(), name="visit_list_create"),
     path('visits/<int:pk>/', VistRetrieveUpdateDestroyAPIView.as_view(), name="visit_retrieve_update_destroy"),
     path('visits/<int:visit_id>/orders/', VisitAddOrdersAPIView.as_view(), name="visit_add_orders"),
+    path('visits/<int:pk>/invoice/', VisitIssueInvoiceAPIView.as_view(), name="visit_issue_invoice"),
+    path('visits/<int:pk>/photos/', VisitPhotoUploadAPIView.as_view(), name="visit_photo_upload"),
+    path('visit-photos/<int:pk>/', VisitPhotoDeleteAPIView.as_view(), name="visit_photo_delete"),
 
     path('cars/is_in_garage/', car_is_in_garage, name="car_is_in_garage"),
+    path('plate-recognize/', PlateRecognizeAPIView.as_view(), name="plate_recognize"),
 ]

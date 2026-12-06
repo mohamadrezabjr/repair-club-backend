@@ -35,6 +35,14 @@ class Cheque(models.Model):
     due_date = models.DateField(verbose_name="تاریخ سررسید")
     cleared_at = models.DateField(null=True, blank=True, verbose_name="تاریخ پاس شدن")
     description = models.TextField(blank=True, null=True, verbose_name="توضیحات")
+    # تراکنشی که هنگام «پاس شدن» چک (برای چک‌های بدون ویزیت) خودکار ساخته می‌شود
+    transaction = models.OneToOneField(
+        'accounting_app.Transaction',
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='cheque',
+    )
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

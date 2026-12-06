@@ -17,7 +17,11 @@ class StockEntry(models.Model):
     quantity = models.PositiveIntegerField(verbose_name="تعداد")
     unit_selling_price = models.BigIntegerField(verbose_name="بهای فروش هر واحد (تومان)")
     unit_purchase_price = models.BigIntegerField(verbose_name="بهای خرید هر واحد (تومان)")
-    supplier = models.CharField(max_length=150, blank=True, null=True, verbose_name="تأمین‌کننده")
+    supplier = models.CharField(max_length=150, blank=True, null=True, verbose_name="تأمین‌کننده (متن)")
+    supplier_ref = models.ForeignKey(
+        'inventory_app.Supplier', on_delete=models.SET_NULL, null=True, blank=True,
+        related_name='stock_entries', verbose_name="تأمین‌کننده",
+    )
     description = models.TextField(blank=True, null=True, verbose_name="توضیحات")
     created_at = models.DateTimeField(auto_now_add=True)
 

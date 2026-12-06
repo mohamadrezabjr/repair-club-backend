@@ -1,3 +1,4 @@
+from config.permissions import AccountingPermission
 from datetime import date
 
 from rest_framework.generics import ListCreateAPIView, RetrieveUpdateDestroyAPIView
@@ -22,7 +23,7 @@ def valid_iso_date(value):
 
 class TransactionCategoryListCreateAPIView(ListCreateAPIView):
     serializer_class = TransactionCategorySerializer
-    permission_classes = [IsAuthenticated, IsAdminUser]
+    permission_classes = [AccountingPermission]
 
     def get_queryset(self):
         qs = TransactionCategory.objects.all().order_by('name')
@@ -35,11 +36,11 @@ class TransactionCategoryListCreateAPIView(ListCreateAPIView):
 class TransactionCategoryRetrieveUpdateDestroyAPIView(RetrieveUpdateDestroyAPIView):
     queryset = TransactionCategory.objects.all()
     serializer_class = TransactionCategorySerializer
-    permission_classes = [IsAuthenticated, IsAdminUser]
+    permission_classes = [AccountingPermission]
 
 
 class TransactionListCreateAPIView(ListCreateAPIView):
-    permission_classes = [IsAuthenticated, IsAdminUser]
+    permission_classes = [AccountingPermission]
 
     def get_serializer_class(self):
         if self.request.method == 'POST':
@@ -66,7 +67,7 @@ class TransactionListCreateAPIView(ListCreateAPIView):
 
 class TransactionRetrieveUpdateDestroyAPIView(RetrieveUpdateDestroyAPIView):
     queryset = Transaction.objects.all().select_related('category')
-    permission_classes = [IsAuthenticated, IsAdminUser]
+    permission_classes = [AccountingPermission]
 
     def get_serializer_class(self):
         if self.request.method in ['PUT', 'PATCH']:

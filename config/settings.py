@@ -9,9 +9,9 @@ https://docs.djangoproject.com/en/6.0/topics/settings/
 For the full list of settings and their values, see
 https://docs.djangoproject.com/en/6.0/ref/settings/
 """
+import os
 from datetime import timedelta
 from pathlib import Path
-from notifications_app.providers.sms_providers import TestSMSProvider
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -21,12 +21,16 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 # See https://docs.djangoproject.com/en/6.0/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-u17h%_9@zke^dla^h8w$bg8^5enowsgw&h*g^)hm3jrm80e8yy'
+# در محیط واقعی حتماً DJANGO_SECRET_KEY را در متغیرهای محیطی تنظیم کنید.
+SECRET_KEY = os.environ.get(
+    'DJANGO_SECRET_KEY',
+    'django-insecure-u17h%_9@zke^dla^h8w$bg8^5enowsgw&h*g^)hm3jrm80e8yy',
+)
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+DEBUG = os.environ.get('DJANGO_DEBUG', '1') == '1'
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = [h for h in os.environ.get('DJANGO_ALLOWED_HOSTS', '').split(',') if h]
 
 CORS_ALLOWED_ORIGINS = [
     "http://localhost:3000",
@@ -59,9 +63,13 @@ INSTALLED_APPS = [
     'inventory_app',
     'notifications_app',
     'accounting_app',
+    'audit_app',
 ]
 
 MIDDLEWARE = [
+    # CorsMiddleware باید قبل از CommonMiddleware باشد تا هدرهای CORS روی همه‌ی پاسخ‌ها
+    # (از جمله ریدایرکت‌ها و خطاها) هم اعمال شود.
+    'corsheaders.middleware.CorsMiddleware',
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
@@ -69,11 +77,12 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
-    'corsheaders.middleware.CorsMiddleware',
+    'audit_app.context.AuditContextMiddleware',
 ]
 
-INSTALLED_APPS += ["debug_toolbar"]
-MIDDLEWARE.insert(0, "debug_toolbar.middleware.DebugToolbarMiddleware")
+if DEBUG:
+    INSTALLED_APPS += ["debug_toolbar"]
+    MIDDLEWARE.insert(0, "debug_toolbar.middleware.DebugToolbarMiddleware")
 INTERNAL_IPS = ["127.0.0.1"]
 DEBUG_TOOLBAR_CONFIG = {
     "ENABLE_PANELS": [
@@ -103,12 +112,32 @@ WSGI_APPLICATION = 'config.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/6.0/ref/settings/#databases
 
-DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
+# پیش‌فرض SQLite است. برای محیط واقعی PostgreSQL را با متغیرهای محیطی فعال کنید:
+#   POSTGRES_DB, POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_HOST, POSTGRES_PORT
+# (نیازمند: pip install "psycopg[binary]")
+if os.environ.get('POSTGRES_DB'):
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.postgresql',
+            'NAME': os.environ['POSTGRES_DB'],
+            'USER': os.environ.get('POSTGRES_USER', 'postgres'),
+            'PASSWORD': os.environ.get('POSTGRES_PASSWORD', ''),
+            'HOST': os.environ.get('POSTGRES_HOST', 'localhost'),
+            'PORT': os.environ.get('POSTGRES_PORT', '5432'),
+            'CONN_MAX_AGE': 60,
+        }
     }
-}
+else:
+    DATABASES = {
+        'default': {
+            'ENGINE': 'django.db.backends.sqlite3',
+            'NAME': BASE_DIR / 'db.sqlite3',
+        }
+    }
+
+# ── پشتیبان‌گیری (python manage.py backup_db) ──
+BACKUP_DIR = Path(os.environ.get('BACKUP_DIR', BASE_DIR / 'backups'))
+BACKUP_KEEP = int(os.environ.get('BACKUP_KEEP', '14'))
 
 
 # Password validation
@@ -133,8 +162,13 @@ REST_FRAMEWORK = {
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "DEFAULT_AUTHENTICATION_CLASSES" : (
         "auth_app.authentication.JWTAuthenticationByCookie",
-        "rest_framework_simplejwt.authentication.JWTAuthentication",
-        "rest_framework.authentication.SessionAuthentication",
+        "auth_app.authentication.AuditJWTAuthentication",
+        "auth_app.authentication.AuditSessionAuthentication",
+    ),
+    # پیش‌فرض امن: هر endpoint جدیدی که permission صریح نداشته باشد فقط برای ادمین باز است.
+    "DEFAULT_PAGINATION_CLASS": "config.drf.OptionalPageNumberPagination",
+    "DEFAULT_PERMISSION_CLASSES": (
+        "config.permissions.AdminOnly",
     ),
 }
 
@@ -147,7 +181,8 @@ SIMPLE_JWT = {
 
 LANGUAGE_CODE = 'en-us'
 
-TIME_ZONE = 'UTC'
+# برای اینکه فیلترهای «روز» (created_at__date) و گزارش ماهانه با ساعت ایران بخوانند.
+TIME_ZONE = 'Asia/Tehran'
 
 USE_I18N = True
 
@@ -160,5 +195,19 @@ AUTH_USER_MODEL = 'auth_app.User'
 
 STATIC_URL = 'static/'
 
-def get_active_sms_provider():
-    return TestSMSProvider(api_key='TEST API KEY')
+# ── فایل‌های آپلودی (عکس پذیرش) ──
+MEDIA_URL = 'media/'
+MEDIA_ROOT = BASE_DIR / 'media'
+
+# ── پیامک ──
+# SMS_PROVIDER: 'test' (فقط لاگ) یا 'kavenegar'
+SMS_PROVIDER = os.environ.get('SMS_PROVIDER', 'test')
+SMS_API_KEY = os.environ.get('SMS_API_KEY', '')
+SMS_SENDER = os.environ.get('SMS_SENDER') or None
+SMS_ENABLED = os.environ.get('SMS_ENABLED', '1') == '1'
+GARAGE_NAME = os.environ.get('GARAGE_NAME', 'تعمیرگاه')
+
+# تشخیص پلاک سمت سرور (اختیاری) — توکن سرویس Plate Recognizer؛ خالی = غیرفعال
+PLATE_RECOGNIZER_TOKEN = os.environ.get('PLATE_RECOGNIZER_TOKEN', '')
+# روزهای قبل از تاریخ سرویس بعدی که یادآوری فرستاده می‌شود
+SERVICE_REMINDER_DAYS_BEFORE = int(os.environ.get('SERVICE_REMINDER_DAYS_BEFORE', '3'))
