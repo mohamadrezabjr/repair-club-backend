@@ -47,3 +47,8 @@ class Profile(models.Model):
     first_name = models.CharField(max_length=30, blank=True, null=True)
     last_name = models.CharField(max_length=30, null=True, blank=True)
     email = models.EmailField(null=True, blank=True)
+    # ── اطلاعات مشتری (CRM) ──
+    notes = models.TextField(blank=True, default='', verbose_name="یادداشت")
+    tags = models.JSONField(default=list, blank=True, verbose_name="برچسب‌ها")
+    # پیامک‌های تبلیغاتی و یادآوری نفرستیم (پیامک‌های پذیرش/آماده‌شدن ارسال می‌شوند)
+    sms_opt_out = models.BooleanField(default=False, verbose_name="عدم دریافت پیامک تبلیغاتی")

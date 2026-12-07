@@ -222,8 +222,13 @@ def staff_performance(date_from, date_to):
             r['orders'] += 1
             r['done'] += 1 if so.status == 'done' else 0
             r['revenue'] += share
+    # کمیسیون با همان قواعد بخش «حقوق و دستمزد» (مبنا، تقسیم، تخفیف) تا عددها یکی باشند
+    from payroll_app.models import PayrollSettings
+    from payroll_app.services import commission_bases
+    bases = commission_bases(date_from, date_to, PayrollSettings.get())
     for r in rows.values():
-        r['commission'] = r['revenue'] * r['commission_percent'] // 100
+        base = bases.get(r['staff_id'], {}).get('services', 0)
+        r['commission'] = int(base * r['commission_percent'] / 100)
     # سرویس‌کاران فعال بدون کار هم نمایش داده شوند
     for s in Staff.objects.filter(is_active=True).exclude(id__in=rows.keys()):
         rows[s.id] = {'staff_id': s.id, 'name': str(s), 'orders': 0, 'done': 0, 'revenue': 0,

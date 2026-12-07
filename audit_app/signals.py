@@ -7,9 +7,11 @@ TRACKED = [
     'accounting_app.Transaction', 'accounting_app.Cheque', 'accounting_app.Payment', 'accounting_app.CashClosing',
     'garage_app.Visit', 'garage_app.ServiceOrder', 'garage_app.Staff',
     'inventory_app.Product', 'inventory_app.ProductOrder', 'inventory_app.StockEntry',
-    'inventory_app.Supplier', 'inventory_app.SupplierPayment',
+    'inventory_app.Supplier', 'inventory_app.SupplierPayment', 'inventory_app.StockAdjustment',
+    'payroll_app.PayrollSettings', 'payroll_app.StaffPayProfile', 'payroll_app.PayItem', 'payroll_app.Loan',
+    'payroll_app.PayRun', 'payroll_app.PayRunLine',
 ]
-IGNORED_FIELDS = {'created_at', 'updated_at', 'checklist'}
+IGNORED_FIELDS = {'created_at', 'updated_at', 'checklist', 'breakdown'}
 
 
 def _snapshot(instance):

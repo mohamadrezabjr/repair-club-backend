@@ -6,6 +6,8 @@ from garage_app.views.service import ServiceRetrieveUpdateDestroyAPIView, Servic
 from garage_app.views.staff import StaffListCreateAPIView, StaffRetrieveUpdateDestroyAPIView, StaffRoleListCreateAPIView, StaffRoleRetrieveUpdateDestroyAPIView
 from garage_app.views.plate import PlateRecognizeAPIView
 from garage_app.views.visit_import import VisitImportAPIView
+from garage_app.views.board import WorkshopBoardStatsAPIView
+from garage_app.views.customer import CustomerListAPIView, CustomerDetailAPIView, CustomerExportAPIView
 from garage_app.views.visit import VisitListCreateAPIView, VistRetrieveUpdateDestroyAPIView, VisitAddOrdersAPIView, VisitSearchAPIView, VisitIssueInvoiceAPIView, VisitPhotoUploadAPIView, VisitPhotoDeleteAPIView
 
 urlpatterns = [
@@ -28,6 +30,10 @@ urlpatterns = [
     path('staff/roles/', StaffRoleListCreateAPIView.as_view(), name="staff_role_list_create"),
     path('staff/roles/<int:pk>/', StaffRoleRetrieveUpdateDestroyAPIView.as_view(), name="staff_role_retrieve_update_destroy"),
 
+    path('customers/', CustomerListAPIView.as_view(), name="customer_list"),
+    path('customers/export/', CustomerExportAPIView.as_view(), name="customer_export"),
+    path('customers/<uuid:pk>/', CustomerDetailAPIView.as_view(), name="customer_detail"),
+    path('board/', WorkshopBoardStatsAPIView.as_view(), name="workshop_board"),
     path('visits/import/', VisitImportAPIView.as_view(), name="visit_import"),
     path('visits/search/', VisitSearchAPIView.as_view(), name="visit_search"),
     path('visits/', VisitListCreateAPIView.as_view(), name="visit_list_create"),

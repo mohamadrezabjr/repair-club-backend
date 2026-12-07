@@ -1,3 +1,4 @@
+import re
 from config.permissions import InventoryOrderPermission, InventoryPermission
 from rest_framework.generics import RetrieveUpdateDestroyAPIView, ListCreateAPIView
 from rest_framework.permissions import IsAuthenticated, IsAdminUser
@@ -15,6 +16,11 @@ class ProductListCreateAPIView(ReadSerializerResponseMixin, ListCreateAPIView):
 
     def get_queryset(self):
         qs = Product.objects.all().select_related('product_type').order_by('name', 'id')
+        barcode = (self.request.query_params.get('barcode') or '').strip()
+        if barcode:
+            # برچسب کالا: کد کالا، یا «RC-<شناسه>» برای کالاهای بدون کد
+            m = re.fullmatch(r'RC-?(\d+)', barcode, re.IGNORECASE)
+            return qs.filter(Q(code__iexact=barcode) | Q(pk=int(m.group(1)) if m else -1))
         q = (self.request.query_params.get('q') or '').strip()
         if q:
             qs = qs.filter(

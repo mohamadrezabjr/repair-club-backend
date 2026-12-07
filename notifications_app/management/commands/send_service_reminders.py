@@ -49,7 +49,10 @@ class Command(BaseCommand):
         for visit in candidates:
             if not visit.car or latest_per_car.get(visit.car_id) != visit.created_at:
                 continue  # خودرو بعد از این ویزیت دوباره آمده است
-            phone = visit.car.owner.phone if visit.car.owner else None
+            owner = visit.car.owner
+            if owner is not None and getattr(getattr(owner, 'profile', None), 'sms_opt_out', False):
+                continue  # مشتری پیامک یادآوری/تبلیغاتی نمی‌خواهد
+            phone = owner.phone if owner else None
             message = service_reminder_message(visit)
             if opts['dry_run']:
                 self.stdout.write(f'[dry-run] {phone}: {message}')

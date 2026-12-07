@@ -1,3 +1,4 @@
+from django.utils import timezone
 from django.db import transaction
 from rest_framework import serializers
 from garage_app.models import Service, ServiceOrder, Staff
@@ -70,6 +71,19 @@ class ServiceOrderReadSerializer(serializers.ModelSerializer):
         model = ServiceOrder
         fields = '__all__'
 
+def stamp_service_status(order, new_status):
+    """زمان شروع/پایان هر سرویس؛ برای «هر کار واقعاً چقدر طول می‌کشد»."""
+    now = timezone.now()
+    if new_status == 'in-progress':
+        order.started_at = order.started_at or now
+        order.finished_at = None
+    elif new_status == 'done':
+        order.finished_at = now
+    else:
+        order.started_at = None
+        order.finished_at = None
+
+
 class ServiceOrderWriteSerializer(serializers.ModelSerializer):
     id = serializers.IntegerField(allow_null=True, required=False)
     service = ServiceWriteSerializer()
@@ -93,7 +107,10 @@ class ServiceOrderWriteSerializer(serializers.ModelSerializer):
         else:
             service_data = validated_data.pop('service')
             service = ServiceWriteSerializer().get_or_create_service(service_data)
-            service_order = ServiceOrder.objects.create(service=service, **validated_data)
+            service_order = ServiceOrder(service=service, **validated_data)
+            if service_order.status != 'pending':
+                stamp_service_status(service_order, service_order.status)
+            service_order.save()
 
         if staff_data:
             service_order.staff.set(staff_data)
@@ -109,6 +126,9 @@ class ServiceOrderWriteSerializer(serializers.ModelSerializer):
         validated_data.pop('id', None)
         validated_data.pop('service', None)
         staff_data = validated_data.pop('staff', None)
+        new_status = validated_data.get('status', instance.status)
+        if new_status != instance.status:
+            stamp_service_status(instance, new_status)
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
         instance.save()

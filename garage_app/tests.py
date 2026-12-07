@@ -493,3 +493,89 @@ class PanelLoginTests(TestCase):
     def test_public_register_removed(self):
         res = APIClient().post('/auth/register/', {'phone': '09120000005', 'password': 'x'}, format='json')
         self.assertEqual(res.status_code, 404)
+
+
+class BoardAndCustomerTests(TestCase):
+    def setUp(self):
+        self.admin = User.objects.create_superuser(phone='09120000000', password='x')
+        self.c = APIClient()
+        self.c.force_authenticate(self.admin)
+
+    def test_status_timestamps_and_board_stats(self):
+        from garage_app.models import ServiceOrder, Staff
+        res = self.c.post('/garage/visits/', {'car': {**PLATE}, 'status': 'queued'}, format='json')
+        vid = res.data['id']
+        self.c.patch(f'/garage/visits/{vid}/', {'status': 'repairing'}, format='json')
+        v = Visit.objects.get(pk=vid)
+        self.assertIsNotNone(v.started_at)
+        self.c.patch(f'/garage/visits/{vid}/', {'status': 'ready'}, format='json')
+        v.refresh_from_db()
+        self.assertIsNotNone(v.ready_at)
+        self.c.patch(f'/garage/visits/{vid}/', {'status': 'repairing'}, format='json')
+        v.refresh_from_db()
+        self.assertIsNone(v.ready_at)
+
+        s = Staff.objects.create(first_name='علی')
+        so = ServiceOrder.objects.create(title='بالانس', price=100)
+        so.staff.set([s])
+        v.service_orders.add(so)
+        self.c.patch(f'/garage/service_orders/{so.id}/', {'status': 'in-progress'}, format='json')
+        so.refresh_from_db()
+        self.assertIsNotNone(so.started_at)
+        self.c.patch(f'/garage/service_orders/{so.id}/', {'status': 'done'}, format='json')
+        so.refresh_from_db()
+        self.assertIsNotNone(so.finished_at)
+        res = self.c.get('/garage/board/')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data['staff'][0]['done_today'], 1)
+        self.assertEqual(res.data['durations'][0]['title'], 'بالانس')
+
+    def _customer(self, phone, plate_second, total, paid, days_ago, name='مشتری'):
+        from datetime import timedelta
+        from django.utils import timezone
+        from accounting_app.models import Payment
+        from auth_app.models import Profile
+        from garage_app.models import ServiceOrder
+        u = User.objects.create_user(phone=phone, password=None)
+        Profile.objects.create(user=u, first_name=name)
+        car = Car.objects.create(owner=u, plate_first=11, plate_letter='ب', plate_second=plate_second, plate_region=22)
+        v = Visit.objects.create(car=car, status='delivered')
+        so = ServiceOrder.objects.create(title='x', price=total)
+        v.service_orders.add(so)
+        Visit.objects.filter(pk=v.pk).update(created_at=timezone.now() - timedelta(days=days_ago))
+        if paid:
+            Payment.objects.create(visit=v, amount=paid)
+        return u
+
+    def test_customer_list_segments_debt_search_and_patch(self):
+        a = self._customer('09121110001', 101, 1_000_000, 400_000, 10, 'علی')
+        self._customer('09121110002', 102, 500_000, 500_000, 400, 'رضا')
+        res = self.c.get('/garage/customers/?ordering=-total_spent')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data['count'], 2)
+        first = res.data['results'][0]
+        self.assertEqual((first['name'], first['balance'], first['segment']), ('علی', 600_000, 'new'))
+        self.assertEqual(res.data['results'][1]['segment'], 'lost')
+        self.assertEqual(res.data['stats']['receivables'], 600_000)
+        self.assertEqual(self.c.get('/garage/customers/?debt=1').data['count'], 1)
+        self.assertEqual(self.c.get('/garage/customers/?q=۱۰۲').data['count'], 1)  # بخشی از پلاک با رقم فارسی
+        self.assertEqual(self.c.get('/garage/customers/?segment=lost').data['count'], 1)
+
+        res = self.c.patch(f'/garage/customers/{a.id}/', {'tags': ['تاکسی', 'تاکسی'], 'notes': 'خوش‌حساب',
+                                                          'sms_opt_out': True}, format='json')
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual((res.data['tags'], res.data['sms_opt_out']), (['تاکسی'], True))
+        self.assertEqual(len(res.data['visits']), 1)
+        bad = self.c.patch(f'/garage/customers/{a.id}/', {'phone': '09121110002'}, format='json')
+        self.assertEqual(bad.status_code, 400)
+
+        # پیامک گروهی: مشتری «عدم دریافت» کنار گذاشته می‌شود
+        res = self.c.post('/notifications/campaign/', {'message': 'سلام {name}', 'dry_run': True, 'filters': {}}, format='json')
+        self.assertEqual((res.data['recipients'], res.data['skipped']), (1, 1))
+        self.assertEqual(res.data['sample'], 'سلام رضا')
+
+    def test_barcode_lookup(self):
+        p = Product.objects.create(name='شمع', code='NGK-7', selling_price=1, stock=1)
+        q = Product.objects.create(name='لنت', selling_price=1, stock=1)
+        self.assertEqual(self.c.get('/inventory/products/?barcode=ngk-7').data[0]['id'], p.id)
+        self.assertEqual(self.c.get(f'/inventory/products/?barcode=RC-{q.id}').data[0]['id'], q.id)

@@ -25,6 +25,9 @@ class Visit(models.Model):
 
     # ── تاریخ‌های مهم ──
     delivered_at = models.DateTimeField(null=True, blank=True, verbose_name="زمان تحویل")
+    # برای تابلوی تعمیرگاه و محاسبه‌ی زمان واقعی کارها
+    started_at = models.DateTimeField(null=True, blank=True, verbose_name="شروع تعمیر")
+    ready_at = models.DateTimeField(null=True, blank=True, verbose_name="آماده‌شدن")
     next_service_date = models.DateField(null=True, blank=True, verbose_name="تاریخ سرویس بعدی")
 
     # ── فاکتور ──

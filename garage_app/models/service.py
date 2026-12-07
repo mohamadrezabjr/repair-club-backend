@@ -25,6 +25,8 @@ class ServiceOrder(models.Model):
     price = models.BigIntegerField()
     status = models.CharField(choices=SERVICE_STATUS_CHOICES, max_length=30, default='pending')
     staff = models.ManyToManyField(Staff, blank=True, related_name='service_orders', verbose_name="سرویس‌کاران")
+    started_at = models.DateTimeField(null=True, blank=True, verbose_name="شروع کار")
+    finished_at = models.DateTimeField(null=True, blank=True, verbose_name="پایان کار")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 

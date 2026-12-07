@@ -27,6 +27,26 @@ def sync_car_from_visit(visit):
         car.save(update_fields=update_fields)
 
 
+def stamp_visit_status(visit, old_status, new_status):
+    """زمان شروع تعمیر / آماده‌شدن / تحویل را با تغییر وضعیت ثبت می‌کند (برای تابلوی تعمیرگاه)."""
+    now = timezone.now()
+    if new_status == 'queued':
+        visit.started_at = None
+        visit.ready_at = None
+    elif new_status == 'repairing':
+        visit.started_at = visit.started_at or now
+        visit.ready_at = None
+    elif new_status == 'ready':
+        visit.started_at = visit.started_at or visit.created_at
+        visit.ready_at = now
+    elif new_status == 'delivered':
+        visit.started_at = visit.started_at or visit.created_at
+        visit.ready_at = visit.ready_at or now
+        visit.delivered_at = now
+    if old_status == 'delivered' and new_status != 'delivered':
+        visit.delivered_at = None
+
+
 def restock_visit_products(visit, direction):
     """
     direction=+1: برگرداندن کالاهای ویزیت به انبار (لغو ویزیت)
@@ -89,7 +109,10 @@ class VisitWriteSerializer(serializers.ModelSerializer):
         if car_obj.is_in_garage():
             raise serializers.ValidationError({'car': 'Car is in garage.'})
 
-        visit = Visit.objects.create(car=car_obj, **validated_data)
+        visit = Visit(car=car_obj, **validated_data)
+        if visit.status != 'queued':
+            stamp_visit_status(visit, 'queued', visit.status)
+        visit.save()
         
         service_orders_to_add = []
         product_orders_to_add = []
@@ -140,10 +163,7 @@ class VisitWriteSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError({'status': 'این خودرو ویزیت فعال دیگری دارد.'})
 
         if old_status != new_status:
-            if new_status == 'delivered':
-                instance.delivered_at = timezone.now()
-            elif old_status == 'delivered':
-                instance.delivered_at = None
+            stamp_visit_status(instance, old_status, new_status)
 
         new_approval = validated_data.get('approval_status')
         if new_approval and new_approval != instance.approval_status:

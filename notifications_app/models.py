@@ -8,6 +8,8 @@ class NotificationLog(models.Model):
         ('visit_ready', 'آماده تحویل'),
         ('service_reminder', 'یادآوری سرویس'),
         ('cheque_due', 'سررسید چک'),
+        ('campaign', 'پیامک گروهی'),
+        ('manual', 'پیامک دستی'),
     ]
     STATUS_CHOICES = [('sent', 'ارسال شد'), ('failed', 'ناموفق'), ('skipped', 'رد شد')]
 
