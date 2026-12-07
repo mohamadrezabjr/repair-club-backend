@@ -26,6 +26,15 @@ class AccountingSummaryAPIView(APIView):
         return Response(reports.compute_summary(*_range(request)))
 
 
+class AccountingChartsAPIView(APIView):
+    """داده‌ی نمودارهای حسابداری. ?date_from=&date_to="""
+    permission_classes = [AccountingPermission]
+
+    def get(self, request):
+        from accounting_app.charts import chart_data
+        return Response(chart_data(*_range(request)))
+
+
 class AccountingTrendAPIView(APIView):
     """
     روند چند بازه (مثلاً ۱۲ ماه شمسی که فرانت حساب می‌کند).

@@ -12,6 +12,7 @@ from accounting_app.views.cheque import (
 from accounting_app.views.report import (
     AccountingSummaryAPIView,
     AccountingTrendAPIView,
+    AccountingChartsAPIView,
     DailyReportAPIView,
     DebtorsAPIView,
     ExportCSVAPIView,
@@ -27,6 +28,7 @@ from accounting_app.views.payment import (
 
 urlpatterns = [
     path('reports/summary/', AccountingSummaryAPIView.as_view(), name='accounting-summary'),
+    path('reports/charts/', AccountingChartsAPIView.as_view(), name='accounting-charts'),
     path('reports/trend/', AccountingTrendAPIView.as_view(), name='accounting-trend'),
     path('reports/top-items/', TopItemsAPIView.as_view(), name='accounting-top-items'),
     path('reports/staff/', StaffPerformanceAPIView.as_view(), name='accounting-staff'),

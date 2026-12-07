@@ -133,3 +133,56 @@ class AccountingFlowTests(TestCase):
             }, format='json')
         log = NotificationLog.objects.get(kind='visit_check_in')
         self.assertEqual(log.recipient, '09125554433')
+
+
+class ChartDataTests(TestCase):
+    def setUp(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from accounting_app.models import Cheque
+        from auth_app.models import Profile
+        from garage_app.models import Car, CarModel, ServiceOrder, Visit
+        self.admin = User.objects.create_superuser(phone='09129999999', password='x')
+        self.c = APIClient()
+        self.c.force_authenticate(self.admin)
+        owner = User.objects.create_user(phone='09121112233', password=None)
+        Profile.objects.create(user=owner, first_name='علی')
+        model = CarModel.objects.create(make='پژو', model='۲۰۶')
+        car = Car.objects.create(owner=owner, model=model, plate_first=11, plate_letter='ب', plate_second=222, plate_region=33)
+        self.now = timezone.now()
+        # ویزیت تحویل‌شده ۴۰ روز پیش، پرداخت‌نشده → بدهی ۳۱ تا ۶۰ روز
+        v = Visit.objects.create(car=car, status='delivered', delivered_at=self.now - timedelta(days=40))
+        so = ServiceOrder.objects.create(title='تعمیر', price=1_000_000)
+        v.service_orders.add(so)
+        # ویزیت امروز
+        v2 = Visit.objects.create(car=car, status='repairing')
+        v2.service_orders.add(ServiceOrder.objects.create(title='بالانس', price=300_000))
+        today = timezone.localdate()
+        Cheque.objects.create(direction='received', amount=5_000_000, due_date=today + timedelta(days=8), status='pending')
+        Cheque.objects.create(direction='issued', amount=2_000_000, due_date=today - timedelta(days=3), status='pending')
+        self.today = today
+
+    def test_chart_payload(self):
+        d = self.today
+        res = self.c.get(f'/accounting/reports/charts/?date_from={d.replace(day=1)}&date_to={d}')
+        self.assertEqual(res.status_code, 200, res.data)
+        data = res.data
+        todays = [x for x in data['daily'] if x['date'] == d][0]
+        # هر دو سرویس امروز ثبت شده‌اند (تاریخ ثبت سرویس، نه تحویل)
+        self.assertEqual((todays['sales'], todays['visits']), (1_300_000, 2))
+        aging = {b['label']: b for b in data['aging']}
+        self.assertEqual(aging['۳۱ تا ۶۰ روز']['amount'], 1_000_000)   # ویزیت در حال تعمیر حساب نشده
+        self.assertEqual(sum(b['count'] for b in data['aging']), 1)
+        self.assertEqual(sum(w['received'] for w in data['cheques']['weeks']), 5_000_000)
+        self.assertEqual(data['cheques']['overdue']['issued'], 2_000_000)
+        self.assertEqual(sum(sum(r) for r in data['heatmap']['grid']), 2)
+        self.assertEqual(data['by_model'][0]['name'], 'پژو ۲۰۶')
+        self.assertEqual(data['by_segment'][0]['visits'], 2)
+
+    def test_requires_accounting_role(self):
+        from django.contrib.auth.models import Group
+        u = User.objects.create_user(phone='09120000044', password='x')
+        u.groups.add(Group.objects.get_or_create(name='reception')[0])
+        c = APIClient()
+        c.force_authenticate(u)
+        self.assertEqual(c.get('/accounting/reports/charts/').status_code, 403)
