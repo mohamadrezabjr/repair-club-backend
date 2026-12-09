@@ -14,11 +14,14 @@ from accounting_app.views.report import (
     AccountingTrendAPIView,
     AccountingChartsAPIView,
     DailyReportAPIView,
+    DayReportAPIView,
     DebtorsAPIView,
     ExportCSVAPIView,
     StaffPerformanceAPIView,
     TopItemsAPIView,
 )
+from accounting_app.views.debtors import DebtorCustomerPayAPIView, DebtorCustomersAPIView
+from accounting_app.views.payables import PayablesAPIView
 from accounting_app.views.payment import (
     CashClosingDetailAPIView,
     CashClosingListCreateAPIView,
@@ -33,7 +36,11 @@ urlpatterns = [
     path('reports/top-items/', TopItemsAPIView.as_view(), name='accounting-top-items'),
     path('reports/staff/', StaffPerformanceAPIView.as_view(), name='accounting-staff'),
     path('reports/daily/', DailyReportAPIView.as_view(), name='accounting-daily'),
+    path('reports/day/', DayReportAPIView.as_view(), name='accounting-day'),
     path('debtors/', DebtorsAPIView.as_view(), name='accounting-debtors'),
+    path('debtors/customers/', DebtorCustomersAPIView.as_view(), name='accounting-debtor-customers'),
+    path('debtors/customers/<uuid:owner_id>/pay/', DebtorCustomerPayAPIView.as_view(), name='accounting-debtor-customer-pay'),
+    path('payables/', PayablesAPIView.as_view(), name='accounting-payables'),
     path('export/<str:kind>/', ExportCSVAPIView.as_view(), name='accounting-export'),
 
     path('payments/', PaymentListCreateAPIView.as_view(), name='payment-list'),

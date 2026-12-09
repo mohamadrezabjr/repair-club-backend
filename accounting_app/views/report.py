@@ -84,6 +84,16 @@ class DailyReportAPIView(APIView):
         return Response(reports.daily_report(day))
 
 
+class DayReportAPIView(APIView):
+    """گزارش کامل یک روز. ?date=YYYY-MM-DD (پیش‌فرض امروز)"""
+    permission_classes = [AccountingPermission]
+
+    def get(self, request):
+        from accounting_app.day_report import day_report
+        day = reports.parse_date(request.query_params.get('date'), timezone.localdate())
+        return Response(day_report(day))
+
+
 class DebtorsAPIView(APIView):
     """فهرست بدهکاران: ویزیت‌هایی که مانده‌ی حساب دارند."""
     permission_classes = [AccountingPermission]

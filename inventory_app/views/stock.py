@@ -1,4 +1,4 @@
-from config.permissions import InventoryPermission
+from config.permissions import InventoryPermission, SupplierPaymentPermission
 from rest_framework.generics import ListCreateAPIView, RetrieveDestroyAPIView
 from rest_framework.views import APIView
 from rest_framework.response import Response
@@ -191,7 +191,7 @@ class SupplierDetailAPIView(RetrieveUpdateDestroyAPIView):
 
 class SupplierPaymentListCreateAPIView(ListCreateAPIView):
     serializer_class = SupplierPaymentSerializer
-    permission_classes = [InventoryPermission]
+    permission_classes = [SupplierPaymentPermission]
 
     def get_queryset(self):
         qs = SupplierPayment.objects.all()
@@ -203,5 +203,5 @@ class SupplierPaymentListCreateAPIView(ListCreateAPIView):
 
 class SupplierPaymentDestroyAPIView(DestroyAPIView):
     serializer_class = SupplierPaymentSerializer
-    permission_classes = [InventoryPermission]
+    permission_classes = [SupplierPaymentPermission]
     queryset = SupplierPayment.objects.all()

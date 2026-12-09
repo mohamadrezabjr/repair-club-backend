@@ -186,3 +186,155 @@ class ChartDataTests(TestCase):
         c = APIClient()
         c.force_authenticate(u)
         self.assertEqual(c.get('/accounting/reports/charts/').status_code, 403)
+
+
+class DebtorCustomersTests(TestCase):
+    """بدهکاران به تفکیک مشتری + دریافت یک‌جا (از قدیمی‌ترین فاکتور)."""
+
+    def setUp(self):
+        self.admin = User.objects.create_superuser(phone='09129999998', password='x')
+        self.c = APIClient()
+        self.c.force_authenticate(self.admin)
+        self.visits = []
+        for price, plate_second in ((500_000, 111), (700_000, 222), (300_000, 333)):
+            res = self.c.post('/garage/visits/', {
+                'car': {'model': {'id': None, 'model': '206'}, **{**PLATE, 'plate_second': plate_second},
+                        'owner': {'phone': '09380000001', 'profile': {'first_name': 'مریم'}}},
+            }, format='json')
+            self.assertEqual(res.status_code, 201, res.data)
+            vid = res.data['id']
+            res = self.c.post(f'/garage/visits/{vid}/orders/', {
+                'service_orders': [{'service': {'id': None, 'title': 'تعویض روغن'}, 'price': price, 'status': 'done'}],
+            }, format='json')
+            self.assertEqual(res.status_code, 201, res.data)
+            self.visits.append(vid)
+        # دو ویزیت تحویل شده‌اند؛ سومی هنوز در تعمیرگاه است
+        for vid in self.visits[:2]:
+            res = self.c.patch(f'/garage/visits/{vid}/', {'status': 'delivered'}, format='json')
+            self.assertIn(res.status_code, (200, 201), res.data)
+
+    def grouped(self):
+        return self.c.get('/accounting/debtors/customers/').data
+
+    def test_one_row_per_customer_with_details(self):
+        d = self.grouped()
+        self.assertEqual(len(d['customers']), 1)
+        cust = d['customers'][0]
+        self.assertEqual(cust['phone'], '09380000001')
+        self.assertEqual(cust['visit_count'], 2)
+        self.assertEqual(cust['balance'], 1_200_000)
+        # ویزیتِ هنوز در تعمیرگاه در جمع بدهی نیست ولی دیده می‌شود
+        self.assertEqual(d['summary']['amount'], 1_200_000)
+        self.assertEqual(d['summary']['in_garage_amount'], 300_000)
+        self.assertEqual([v['delivered'] for v in cust['visits']], [True, True, False])
+        self.assertEqual(cust['visits'][0]['services'][0]['title'], 'تعویض روغن')
+
+    def test_pay_all_allocates_oldest_first(self):
+        owner = self.grouped()['customers'][0]['owner_id']
+        res = self.c.post(f'/accounting/debtors/customers/{owner}/pay/', {'amount': 800_000, 'method': 'cash'}, format='json')
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual([a['amount'] for a in res.data['allocations']], [500_000, 300_000])
+        self.assertEqual(Payment.objects.count(), 2)
+        cust = self.grouped()['customers'][0]
+        self.assertEqual(cust['balance'], 400_000)
+        self.assertEqual(cust['visit_count'], 1)
+
+    def test_pay_more_than_debt_or_by_cheque_is_rejected(self):
+        owner = self.grouped()['customers'][0]['owner_id']
+        res = self.c.post(f'/accounting/debtors/customers/{owner}/pay/', {'amount': 1_300_000, 'method': 'cash'}, format='json')
+        self.assertEqual(res.status_code, 400)
+        res = self.c.post(f'/accounting/debtors/customers/{owner}/pay/', {'amount': 100_000, 'method': 'cheque'}, format='json')
+        self.assertEqual(res.status_code, 400)
+        self.assertEqual(Payment.objects.count(), 0)
+
+
+class PayablesTests(TestCase):
+    """بدهی‌های ما: تأمین‌کنندگان + چک‌های صادره‌ی پاس‌نشده + حقوق قطعیِ پرداخت‌نشده."""
+
+    def setUp(self):
+        from django.contrib.auth.models import Group
+        from inventory_app.models import StockEntry, Supplier, SupplierPayment
+        from payroll_app.models import PayRun, PayRunLine
+        self.accountant = User.objects.create_user(phone='09127777777', password='x')
+        self.accountant.groups.add(Group.objects.get_or_create(name='accountant')[0])
+        self.c = APIClient()
+        self.c.force_authenticate(self.accountant)
+        self.sup = Supplier.objects.create(name='پخش قطعات البرز')
+        product = Product.objects.create(name='فیلتر روغن', selling_price=200_000, purchase_price=120_000, stock=0)
+        StockEntry.objects.create(product=product, quantity=10, unit_selling_price=200_000, unit_purchase_price=120_000, supplier_ref=self.sup)
+        SupplierPayment.objects.create(supplier=self.sup, amount=500_000)
+        Supplier.objects.create(name='تسویه‌شده')  # بدهی ندارد، نباید بیاید
+        Cheque.objects.create(direction='issued', amount=2_000_000, due_date=timezone.localdate() - timedelta(days=2), counterparty='صاحب‌خانه')
+        Cheque.objects.create(direction='received', amount=9_000_000, due_date=timezone.localdate())  # دریافتی است، بدهی ما نیست
+        staff = Staff.objects.create(first_name='حسن')
+        run = PayRun.objects.create(title='آذر', period_start=timezone.localdate().replace(day=1), period_end=timezone.localdate(), status='finalized')
+        PayRunLine.objects.create(run=run, staff=staff, staff_name='حسن', net=8_000_000)
+
+    def test_payables_summary_and_details(self):
+        d = self.c.get('/accounting/payables/').data
+        self.assertEqual([s['name'] for s in d['suppliers']], ['پخش قطعات البرز'])
+        self.assertEqual(d['suppliers'][0]['balance'], 700_000)
+        self.assertEqual(d['suppliers'][0]['purchases'][0]['total'], 1_200_000)
+        self.assertEqual(len(d['cheques']), 1)
+        self.assertEqual(d['summary']['overdue_cheques'], 1)
+        self.assertEqual(d['salaries'][0]['net'], 8_000_000)
+        self.assertEqual(d['summary']['total'], 700_000 + 2_000_000 + 8_000_000)
+
+    def test_accountant_can_pay_supplier(self):
+        res = self.c.post('/inventory/supplier_payments/', {'supplier': self.sup.id, 'amount': 700_000}, format='json')
+        self.assertEqual(res.status_code, 201, res.data)
+        d = self.c.get('/accounting/payables/').data
+        self.assertEqual(d['suppliers'], [])
+
+
+class DayReportTests(TestCase):
+    """گزارش کامل یک روز؛ جمع روزها باید با خلاصه‌ی بازه یکی باشد."""
+
+    def setUp(self):
+        self.admin = User.objects.create_superuser(phone='09129999997', password='x')
+        self.c = APIClient()
+        self.c.force_authenticate(self.admin)
+        self.product = Product.objects.create(name='لنت جلو', selling_price=400_000, purchase_price=250_000, stock=10)
+        self.staff = Staff.objects.create(first_name='رضا', commission_percent=20)
+        res = self.c.post('/garage/visits/', {
+            'car': {'model': {'id': None, 'model': '206'}, **PLATE,
+                    'owner': {'phone': '09121112299', 'profile': {'first_name': 'نیما'}}},
+        }, format='json')
+        self.vid = res.data['id']
+        self.c.post(f'/garage/visits/{self.vid}/orders/', {
+            'service_orders': [{'service': {'id': None, 'title': 'تعویض لنت'}, 'price': 600_000, 'status': 'done', 'staff': [self.staff.id]}],
+            'product_orders': [{'product': {'id': self.product.id}, 'quantity': 2}],
+        }, format='json')
+        self.c.patch(f'/garage/visits/{self.vid}/', {'status': 'delivered'}, format='json')
+        self.c.post('/accounting/payments/', {'visit': self.vid, 'amount': 1_000_000, 'method': 'card'}, format='json')
+        Transaction.objects.create(kind='expense', title='ناهار', amount=150_000, occurred_at=timezone.localdate(), payment_method='cash')
+
+    def test_day_report_details(self):
+        d = self.c.get('/accounting/reports/day/').data
+        t = d['totals']
+        self.assertEqual(t['services'], 600_000)
+        self.assertEqual(t['products'], 800_000)
+        self.assertEqual(t['sales'], 1_400_000)
+        self.assertEqual(t['cogs'], 500_000)
+        self.assertEqual(t['expenses'], 150_000)
+        self.assertEqual(t['profit'], 1_400_000 - 500_000 - 150_000)
+        self.assertEqual(t['received'], 1_000_000)
+        self.assertEqual(t['new_debt'], 400_000)
+        self.assertEqual((t['admitted'], t['delivered']), (1, 1))
+        self.assertEqual(d['services'][0]['title'], 'تعویض لنت')
+        self.assertEqual(d['services'][0]['staff'], ['رضا'])
+        self.assertEqual(d['products'][0], {'title': 'لنت جلو', 'quantity': 2, 'revenue': 800_000, 'cost': 500_000, 'profit': 300_000})
+        self.assertEqual(d['staff'][0]['revenue'], 600_000)
+        self.assertEqual(d['delivered'][0]['customer'], 'نیما')
+        self.assertEqual(d['expenses'][0]['title'], 'ناهار')
+        self.assertEqual(d['payments'][0]['amount'], 1_000_000)
+
+    def test_days_add_up_to_the_range_summary(self):
+        from accounting_app.reports import compute_summary
+        today = timezone.localdate()
+        day = self.c.get('/accounting/reports/day/', {'date': today.isoformat()}).data['totals']
+        other = self.c.get('/accounting/reports/day/', {'date': (today - timedelta(days=1)).isoformat()}).data['totals']
+        rng = compute_summary(today - timedelta(days=1), today)
+        self.assertEqual(day['profit'] + other['profit'], rng['profit'])
+        self.assertEqual(day['received'] + other['received'], rng['cash']['received'])
+        self.assertEqual(other['sales'], 0)

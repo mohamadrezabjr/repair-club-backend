@@ -52,6 +52,12 @@ class InventoryPermission(RolePermission):
     read_only_roles = (RECEPTION, ACCOUNTANT)
 
 
+class SupplierPaymentPermission(RolePermission):
+    """پرداخت به تأمین‌کننده کار حسابداری است: حسابدار ثبت/حذف می‌کند، پذیرش فقط می‌بیند."""
+    allowed_roles = (ACCOUNTANT,)
+    read_only_roles = (RECEPTION,)
+
+
 class InventoryOrderPermission(RolePermission):
     allowed_roles = (RECEPTION,)
     read_only_roles = (ACCOUNTANT,)
