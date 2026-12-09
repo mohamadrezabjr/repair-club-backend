@@ -54,6 +54,8 @@ INSTALLED_APPS = [
     'django.contrib.messages',
     'django.contrib.staticfiles',
     'rest_framework',
+    # توکن‌های refresh چرخشی: refresh قبلی بعد از هر تمدید و با خروج از حساب باطل می‌شود
+    'rest_framework_simplejwt.token_blacklist',
     'corsheaders',
 
     'drf_spectacular',
@@ -173,9 +175,18 @@ REST_FRAMEWORK = {
     ),
 }
 
+# مدت ماندن در حساب: اگر کاربر در این چند روز دست‌کم یک بار از برنامه استفاده کند، ورودش تمدید می‌شود
+# (refresh چرخشی). بعد از این مدت بی‌استفاده‌ماندن، دوباره باید وارد شود. با متغیر محیطی LOGIN_DAYS عوض می‌شود.
+LOGIN_DAYS = int(os.environ.get('LOGIN_DAYS', '7'))
+
 SIMPLE_JWT = {
-    "ACCESS_TOKEN_LIFETIME": timedelta(days=1),
-    "REFRESH_TOKEN_LIFETIME": timedelta(days=7),
+    # کوتاه، تا گرفتن نقش یا غیرفعال کردن کاربر زود اثر کند؛ فرانت بی‌صدا تمدیدش می‌کند
+    "ACCESS_TOKEN_LIFETIME": timedelta(hours=1),
+    "REFRESH_TOKEN_LIFETIME": timedelta(days=LOGIN_DAYS),
+    "ROTATE_REFRESH_TOKENS": True,
+    "BLACKLIST_AFTER_ROTATION": True,
+    # «آخرین ورود» در پروفایل
+    "UPDATE_LAST_LOGIN": True,
 }
 # Internationalization
 # https://docs.djangoproject.com/en/6.0/topics/i18n/

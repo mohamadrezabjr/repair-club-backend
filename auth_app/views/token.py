@@ -1,7 +1,7 @@
 from django.core.exceptions import ObjectDoesNotExist
 from rest_framework.exceptions import AuthenticationFailed
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer, TokenRefreshSerializer
-from rest_framework_simplejwt.views import TokenObtainPairView, TokenRefreshView
+from rest_framework_simplejwt.views import TokenBlacklistView, TokenObtainPairView, TokenRefreshView
 from rest_framework_simplejwt.exceptions import InvalidToken
 
 from auth_app.models import User
@@ -56,3 +56,9 @@ class PanelTokenRefreshSerializer(TokenRefreshSerializer):
 
 # refresh هم نقش را بررسی کند
 SafeTokenRefreshView.serializer_class = PanelTokenRefreshSerializer
+
+
+class LogoutAPIView(TokenBlacklistView):
+    """خروج: refresh token باطل می‌شود تا با کوکیِ جامانده دیگر نشود وارد شد. بدون نیاز به access معتبر."""
+    permission_classes = []
+    authentication_classes = []
