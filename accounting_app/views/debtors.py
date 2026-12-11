@@ -37,6 +37,7 @@ def _visit_row(v):
         'created_at': v.created_at,
         'delivered_at': v.delivered_at,
         'car': _plate(v.car),
+        'kind': v.kind,
         'services': [
             {'title': so.title or (so.service.title if so.service_id and so.service else None) or 'سرویس', 'price': so.price or 0}
             for so in v.service_orders.all()
@@ -62,13 +63,14 @@ def unpaid_visits_by_owner():
     """{owner_id: [ویزیت‌های تسویه‌نشده، قدیمی‌ترین اول]}"""
     from garage_app.views.visit import visit_queryset
     visits = (
-        visit_queryset().exclude(status='cancelled').exclude(car=None)
+        visit_queryset().exclude(status='cancelled')
         .exclude(service_orders=None, product_orders=None)
     )
     out = defaultdict(list)
     for v in visits:
-        if v.balance > 0 and v.car.owner_id:
-            out[v.car.owner_id].append(v)
+        owner = v.owner  # مالک خودرو یا مشتریِ فروش مستقیم
+        if v.balance > 0 and owner is not None:
+            out[owner.id].append(v)
     for lst in out.values():
         lst.sort(key=lambda v: v.created_at)
     return out
@@ -86,7 +88,7 @@ class DebtorCustomersAPIView(APIView):
         customers = []
         in_garage_amount = in_garage_visits = 0
         for owner_id, visits in unpaid_visits_by_owner().items():
-            owner = visits[0].car.owner
+            owner = visits[0].owner
             profile = getattr(owner, 'profile', None)
             delivered = [v for v in visits if v.status == 'delivered']
             open_ = [v for v in visits if v.status != 'delivered']

@@ -38,7 +38,7 @@ def daily_sales(date_from, date_to):
                 .values('day').annotate(t=Coalesce(Sum(SALE_EXPR), Value(0)))):
         if row['day'] in days:
             days[row['day']]['sales'] += row['t']
-    for row in (Visit.objects.filter(created_at__date__gte=date_from, created_at__date__lte=date_to)
+    for row in (Visit.objects.filter(kind='service', created_at__date__gte=date_from, created_at__date__lte=date_to)
                 .exclude(status='cancelled').annotate(day=TruncDate('created_at')).values('day')
                 .annotate(n=Sum(Value(1)))):
         if row['day'] in days:
@@ -56,7 +56,7 @@ def busy_heatmap(days=90):
     since = timezone.now() - timedelta(days=days)
     grid = [[0] * len(HOURS) for _ in range(7)]
     totals = [0] * 7
-    for created in (Visit.objects.filter(created_at__gte=since, is_imported=False)
+    for created in (Visit.objects.filter(kind='service', created_at__gte=since, is_imported=False)
                     .exclude(status='cancelled').values_list('created_at', flat=True)):
         local = timezone.localtime(created)
         wd = _persian_weekday(local.date())
@@ -108,7 +108,7 @@ def by_car_model(date_from, date_to, limit=8):
     agg = defaultdict(lambda: {'revenue': 0, 'cost': 0, 'visits': 0})
     for v in visit_queryset().filter(created_at__date__gte=date_from, created_at__date__lte=date_to).exclude(status='cancelled'):
         m = v.car.model if v.car else None
-        name = ' '.join(filter(None, [m.make, m.model])) if m else 'مدل نامشخص'
+        name = 'فروش مستقیم' if v.kind == 'counter' else (' '.join(filter(None, [m.make, m.model])) if m else 'مدل نامشخص')
         revenue = max(v.subtotal - (v.discount or 0), 0)
         agg[name]['revenue'] += revenue
         agg[name]['cost'] += sum(po.total_cost for po in v.product_orders.all())

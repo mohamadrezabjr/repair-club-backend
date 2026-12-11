@@ -19,17 +19,11 @@ from accounting_app.reports import (
 )
 
 
-def _customer(car):
-    owner = getattr(car, 'owner', None) if car else None
-    if not owner:
-        return None, None
-    p = getattr(owner, 'profile', None)
-    name = ' '.join(filter(None, [getattr(p, 'first_name', None), getattr(p, 'last_name', None)])) or None
-    return name, owner.phone
-
-
 def _visit_row(v):
-    name, phone = _customer(v.car)
+    owner = v.owner  # مالک خودرو یا مشتریِ فروش مستقیم
+    p = getattr(owner, 'profile', None) if owner else None
+    name = ' '.join(filter(None, [getattr(p, 'first_name', None), getattr(p, 'last_name', None)])) or None
+    phone = owner.phone if owner else None
     return {
         'visit_id': v.id,
         'invoice_number': v.invoice_number,
@@ -59,10 +53,14 @@ def day_report(day):
     summary = compute_summary(day, day)
 
     # ── خودروها ──
-    visits = visit_queryset().select_related('car__owner__profile', 'car__model')
+    all_visits = visit_queryset().select_related('car__owner__profile', 'car__model', 'customer__profile')
+    visits = all_visits.filter(kind='service')
     admitted = [_visit_row(v) for v in visits.filter(created_at__date=day).exclude(status='cancelled').order_by('created_at')]
     delivered_qs = visits.filter(delivered_at__date=day, status='delivered').order_by('delivered_at')
     delivered = [_visit_row(v) for v in delivered_qs]
+    # فروش مستقیم (پیشخوان) جدا از خودروها
+    counter = [_visit_row(v) for v in all_visits.filter(kind='counter', created_at__date=day)
+               .exclude(status='cancelled').order_by('created_at')]
 
     # ── سرویس‌ها (گروه‌بندی بر اساس عنوان) و کار هر سرویس‌کار ──
     svc_groups = defaultdict(lambda: {'count': 0, 'revenue': 0, 'staff': set()})
@@ -108,14 +106,18 @@ def day_report(day):
     )
 
     # ── پول ──
-    payments = Payment.objects.filter(paid_at=day).select_related('visit__car__owner__profile').order_by('created_at')
+    payments = (Payment.objects.filter(paid_at=day)
+                .select_related('visit__car__owner__profile', 'visit__customer__profile').order_by('created_at'))
     payment_rows = []
     for p in payments:
         car = p.visit.car if p.visit_id else None
-        name, _ = _customer(car)
+        owner = p.visit.owner if p.visit_id else None
+        prof = getattr(owner, 'profile', None) if owner else None
+        name = ' '.join(filter(None, [getattr(prof, 'first_name', None), getattr(prof, 'last_name', None)])) or None
         payment_rows.append({
             'id': p.id, 'visit_id': p.visit_id, 'amount': p.amount, 'method': p.method,
-            'plate': _plate_display(car) if car else None, 'customer': name,
+            'plate': _plate_display(car) if car else ('فروش مستقیم' if p.visit_id and p.visit.kind == 'counter' else None),
+            'customer': name,
         })
     tx = Transaction.objects.filter(occurred_at=day).select_related('category').order_by('id')
     tx_row = lambda t: {  # noqa: E731
@@ -169,12 +171,15 @@ def day_report(day):
             'supplier_paid': summary['cash']['supplier_paid'],
             'purchases': summary['expense']['purchases'],
             # مانده‌ی فاکتورهایی که امروز تحویل شدند (بدهی تازه‌ی مشتریان)
-            'new_debt': sum(r['balance'] for r in delivered if r['balance'] > 0),
+            'new_debt': sum(r['balance'] for r in delivered + counter if r['balance'] > 0),
+            'counter_sales': len(counter),
+            'counter_amount': sum(r['total'] for r in counter),
             'admitted': len(admitted),
             'delivered': len(delivered),
         },
         'admitted': admitted,
         'delivered': delivered,
+        'counter_sales': counter,
         'services': services,
         'service_rows': service_rows,
         'staff': sorted(({'name': n, **s} for n, s in staff.items()), key=lambda r: -r['revenue']),

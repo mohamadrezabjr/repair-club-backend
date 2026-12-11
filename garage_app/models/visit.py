@@ -12,7 +12,19 @@ class Visit(models.Model):
         ('delivered', 'تحویل داده شده'),
         ('cancelled', 'لغو شده'),
     ]
+    KIND_CHOICES = [
+        ('service', 'پذیرش خودرو'),
+        # فروش مستقیم کالای انبار (بدون خودرو)؛ مثل فروش یک ضدیخ به مشتری. از انبار کم می‌شود،
+        # فاکتور و پرداخت و گزارش‌ها همان سازوکار ویزیت را دارند. درآمدهای غیرانباری در «ثبت تراکنش» می‌مانند.
+        ('counter', 'فروش مستقیم'),
+    ]
+    kind = models.CharField(choices=KIND_CHOICES, max_length=10, default='service', db_index=True, verbose_name="نوع")
     car = models.ForeignKey(Car, on_delete=models.SET_NULL, null=True, related_name='visits')
+    # مشتریِ فروش مستقیم (اختیاری؛ برای فروش نسیه لازم است). در پذیرش خودرو مشتری همان مالک خودرو است.
+    customer = models.ForeignKey(
+        "auth_app.User", on_delete=models.SET_NULL, null=True, blank=True, related_name='counter_visits',
+        verbose_name="مشتری (فروش مستقیم)",
+    )
     service_orders = models.ManyToManyField(ServiceOrder, blank=True, related_name='visits')
     product_orders = models.ManyToManyField("inventory_app.ProductOrder", blank=True, related_name='visits')
     status = models.CharField(choices=VISIT_STATUS_CHOICES, max_length=30, default='queued')
@@ -86,6 +98,13 @@ class Visit(models.Model):
     @property
     def balance(self):
         return self.total_amount - self.paid_amount
+
+    @property
+    def owner(self):
+        """صاحب حساب این فاکتور: مالک خودرو، یا مشتریِ فروش مستقیم"""
+        if self.car_id and self.car and self.car.owner_id:
+            return self.car.owner
+        return self.customer
 
     def assign_invoice_number(self):
         """شماره‌ی فاکتور ترتیبی؛ فقط یک‌بار تخصیص داده می‌شود."""

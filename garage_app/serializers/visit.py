@@ -204,6 +204,16 @@ class VisitReadSerializer(serializers.ModelSerializer):
     staff = StaffReadSerializer(many=True, read_only=True)
     payments = VisitPaymentSerializer(many=True, read_only=True)
     photos = serializers.SerializerMethodField()
+    # مشتریِ فروش مستقیم (در پذیرش خودرو مشتری مالک خودرو است)
+    customer = serializers.SerializerMethodField()
+
+    def get_customer(self, obj):
+        u = obj.customer
+        if u is None:
+            return None
+        p = getattr(u, 'profile', None)
+        return {'id': str(u.id), 'phone': u.phone,
+                'name': ' '.join(filter(None, [getattr(p, 'first_name', None), getattr(p, 'last_name', None)])) or None}
 
     # ── جمع‌های فاکتور ──
     services_total = serializers.IntegerField(read_only=True)

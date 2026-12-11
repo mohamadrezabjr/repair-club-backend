@@ -25,10 +25,16 @@ VISIT_PREFETCH = (
 def visit_queryset():
     return (
         Visit.objects.all()
-        .select_related('car__owner__profile', 'car__model')
+        .select_related('car__owner__profile', 'car__model', 'customer__profile')
         .prefetch_related(*VISIT_PREFETCH)
         .order_by('-created_at')
     )
+
+
+def _by_kind(qs, request):
+    """فهرست‌های تعمیرگاه فقط پذیرش خودرو؛ ‎?kind=counter فروش‌های مستقیم، ‎?kind=all همه"""
+    kind = request.query_params.get('kind', 'service')
+    return qs if kind == 'all' else qs.filter(kind=kind)
 
 
 class VisitListCreateAPIView(ReadSerializerResponseMixin, ListCreateAPIView):
@@ -40,7 +46,7 @@ class VisitListCreateAPIView(ReadSerializerResponseMixin, ListCreateAPIView):
     read_serializer_class = VisitReadSerializer
 
     def get_queryset(self):
-        qs = visit_queryset()
+        qs = _by_kind(visit_queryset(), self.request)
         status = self.request.query_params.get('status')
         if status:
             qs = qs.filter(status__in=[s for s in status.split(',') if s])
@@ -97,7 +103,7 @@ class VisitSearchAPIView(ListAPIView):
     permission_classes = [GaragePermission]
 
     def get_queryset(self):
-        qs = visit_queryset()
+        qs = _by_kind(visit_queryset(), self.request)
 
         plate_first = self.request.query_params.get('plate_first', '').strip()
         plate_letter = self.request.query_params.get('plate_letter', '').strip()
@@ -119,9 +125,9 @@ class VisitSearchAPIView(ListAPIView):
         if plate_region:
             filters &= Q(car__plate_region__icontains=plate_region)
 
-        # Search by owner phone number
+        # Search by owner phone number (مالک خودرو یا مشتریِ فروش مستقیم)
         if phone:
-            filters &= Q(car__owner__phone__icontains=phone)
+            filters &= Q(car__owner__phone__icontains=phone) | Q(customer__phone__icontains=phone)
 
         # Filter by date range
         if date_from:

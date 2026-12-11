@@ -579,3 +579,82 @@ class BoardAndCustomerTests(TestCase):
         q = Product.objects.create(name='لنت', selling_price=1, stock=1)
         self.assertEqual(self.c.get('/inventory/products/?barcode=ngk-7').data[0]['id'], p.id)
         self.assertEqual(self.c.get(f'/inventory/products/?barcode=RC-{q.id}').data[0]['id'], q.id)
+
+
+class CounterSaleTests(TestCase):
+    """فروش مستقیم (پیشخوان): کالای انبار بدون خودرو؛ از انبار کم می‌شود و همه‌جا درست حساب می‌شود."""
+
+    def setUp(self):
+        from django.contrib.auth.models import Group
+        self.u = User.objects.create_user(phone='09127770000', password='x')
+        self.u.groups.add(Group.objects.get_or_create(name='reception')[0])
+        self.c = APIClient()
+        self.c.force_authenticate(self.u)
+        self.antifreeze = Product.objects.create(name='ضدیخ', selling_price=500_000, purchase_price=300_000, stock=5)
+        self.oil = Product.objects.create(name='روغن موتور', selling_price=1_200_000, purchase_price=900_000, stock=3)
+
+    def sell(self, **body):
+        return self.c.post('/garage/counter-sales/', body, format='json')
+
+    def test_cash_sale_deducts_stock_and_is_invoiced(self):
+        res = self.sell(items=[{'product': self.antifreeze.id, 'quantity': 2}], payment={'amount': 1_000_000, 'method': 'cash'})
+        self.assertEqual(res.status_code, 201, res.data)
+        self.antifreeze.refresh_from_db()
+        self.assertEqual(self.antifreeze.stock, 3)
+        self.assertEqual(res.data['kind'], 'counter')
+        self.assertEqual(res.data['status'], 'delivered')
+        self.assertIsNotNone(res.data['invoice_number'])
+        self.assertEqual((res.data['total_amount'], res.data['paid_amount'], res.data['balance']), (1_000_000, 1_000_000, 0))
+        # فهرست‌های تعمیرگاه شامل فروش مستقیم نیستند
+        self.assertEqual(len(self.c.get('/garage/visits/').data), 0)
+        self.assertEqual(len(self.c.get('/garage/counter-sales/').data), 1)
+
+    def test_custom_price_discount_and_accounting(self):
+        from accounting_app.reports import compute_summary
+        from django.utils import timezone
+        res = self.sell(items=[{'product': self.antifreeze.id, 'quantity': 1, 'unit_price': 450_000},
+                               {'product': self.oil.id, 'quantity': 1}],
+                        discount=50_000, payment={'amount': 1_600_000, 'method': 'card'})
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual(res.data['total_amount'], 450_000 + 1_200_000 - 50_000)
+        today = timezone.localdate()
+        s = compute_summary(today, today)
+        self.assertEqual(s['income']['products'], 1_650_000)
+        self.assertEqual(s['expense']['cogs'], 300_000 + 900_000)
+        self.assertEqual(s['cash']['received'], 1_600_000)
+
+    def test_not_enough_stock_records_nothing(self):
+        res = self.sell(items=[{'product': self.antifreeze.id, 'quantity': 1}, {'product': self.oil.id, 'quantity': 9}],
+                        payment={'amount': 0, 'method': 'cash'})
+        self.assertEqual(res.status_code, 400)
+        self.antifreeze.refresh_from_db()
+        self.assertEqual(self.antifreeze.stock, 5)
+        self.assertFalse(Visit.objects.exists())
+
+    def test_credit_sale_needs_customer_and_shows_in_debtors(self):
+        res = self.sell(items=[{'product': self.oil.id, 'quantity': 1}], payment={'amount': 200_000, 'method': 'cash'})
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('customer', res.data)
+        res = self.sell(items=[{'product': self.oil.id, 'quantity': 1}], payment={'amount': 200_000, 'method': 'cash'},
+                        customer={'phone': '09351112233', 'first_name': 'کاوه'})
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual(res.data['customer']['name'], 'کاوه')
+        admin = User.objects.create_superuser(phone='09120000009', password='x')
+        a = APIClient()
+        a.force_authenticate(admin)
+        debtors = a.get('/accounting/debtors/customers/').data['customers']
+        self.assertEqual([(d['phone'], d['balance']) for d in debtors], [('09351112233', 1_000_000)])
+        customers = a.get('/garage/customers/').data
+        rows = customers['results'] if isinstance(customers, dict) else customers
+        self.assertIn('09351112233', [r['phone'] for r in rows])
+
+    def test_cancel_refunds_and_restocks(self):
+        res = self.sell(items=[{'product': self.antifreeze.id, 'quantity': 2}], payment={'amount': 1_000_000, 'method': 'cash'})
+        vid = res.data['id']
+        res = self.c.post(f'/garage/counter-sales/{vid}/cancel/')
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(res.data['refunded'], 1_000_000)
+        self.antifreeze.refresh_from_db()
+        self.assertEqual(self.antifreeze.stock, 5)
+        self.assertEqual(Visit.objects.get(pk=vid).status, 'cancelled')
+        self.assertEqual(self.c.post(f'/garage/counter-sales/{vid}/cancel/').status_code, 400)

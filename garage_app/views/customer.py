@@ -56,16 +56,18 @@ def visit_money_rows(visit_filter=Q()):
             .filter(Q(cheque__isnull=True) | ~Q(cheque__status__in=['bounced', 'cancelled']))
             .values('visit').annotate(t=Sum('amount')).values('t'))
     rows = (
-        Visit.objects.filter(visit_filter).exclude(status='cancelled').filter(car__owner__isnull=False)
+        # صاحب حساب: مالک خودرو، یا مشتریِ فروش مستقیم
+        Visit.objects.filter(visit_filter).exclude(status='cancelled')
+        .annotate(owner=Coalesce(F('car__owner_id'), F('customer_id'))).filter(owner__isnull=False)
         .annotate(svc=Coalesce(Subquery(svc), Value(0)), prod=Coalesce(Subquery(prod), Value(0)),
                   paid_sum=Coalesce(Subquery(paid), Value(0)))
-        .values('id', 'car__owner_id', 'created_at', 'status', 'discount', 'tax_percent', 'svc', 'prod', 'paid_sum')
+        .values('id', 'owner', 'created_at', 'status', 'discount', 'tax_percent', 'svc', 'prod', 'paid_sum')
     )
     out = []
     for r in rows:
         taxable = max(r['svc'] + r['prod'] - (r['discount'] or 0), 0)
         total = taxable + taxable * (r['tax_percent'] or 0) // 100
-        out.append({'owner_id': r['car__owner_id'], 'created_at': r['created_at'], 'total': total, 'paid': r['paid_sum'],
+        out.append({'owner_id': r['owner'], 'created_at': r['created_at'], 'total': total, 'paid': r['paid_sum'],
                     'delivered': r['status'] == 'delivered'})
     return out
 
@@ -73,7 +75,8 @@ def visit_money_rows(visit_filter=Q()):
 def customer_rows():
     now = timezone.now()
     users = (
-        User.objects.filter(car__isnull=False, is_staff=False).distinct()
+        # مشتری = مالک خودرو یا کسی که از فروش مستقیم خرید کرده
+        User.objects.filter(Q(car__isnull=False) | Q(counter_visits__isnull=False), is_staff=False).distinct()
         .select_related('profile').only('id', 'phone', 'date_joined', 'profile__first_name', 'profile__last_name',
                                         'profile__tags', 'profile__sms_opt_out', 'profile__notes')
     )
@@ -249,11 +252,11 @@ class CustomerDetailAPIView(APIView):
         prof, _ = Profile.objects.get_or_create(user=user)
         row = next((r for r in customer_rows() if r['id'] == str(user.id)), None)
         visits = []
-        for v in visit_queryset().filter(car__owner=user)[:200]:
+        for v in visit_queryset().filter(Q(car__owner=user) | Q(customer=user))[:200]:
             visits.append({
                 'id': v.id, 'created_at': v.created_at, 'status': v.status, 'is_imported': v.is_imported,
                 'invoice_number': v.invoice_number, 'car_id': v.car_id,
-                'plate': f'{v.car.plate_first:02d} {v.car.plate_letter} {v.car.plate_second:03d} - {v.car.plate_region:02d}' if v.car else '',
+                'plate': f'{v.car.plate_first:02d} {v.car.plate_letter} {v.car.plate_second:03d} - {v.car.plate_region:02d}' if v.car else ('فروش مستقیم' if v.kind == 'counter' else ''),
                 'items': [so.title or (so.service.title if so.service else '') for so in v.service_orders.all()]
                 + [po.product.name if po.product else (po.title or '') for po in v.product_orders.all()],
                 'total_amount': v.total_amount if v.status != 'cancelled' else 0,

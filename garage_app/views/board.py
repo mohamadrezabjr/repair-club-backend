@@ -73,7 +73,7 @@ class WorkshopBoardStatsAPIView(APIView):
         )[:30]
 
         # ── زمان انتظار و تعمیر ویزیت‌ها ──
-        recent = Visit.objects.filter(created_at__gte=since, is_imported=False).exclude(status='cancelled')
+        recent = Visit.objects.filter(kind='service', created_at__gte=since, is_imported=False).exclude(status='cancelled')
         waits = [_minutes(v.created_at, v.started_at) for v in recent if v.started_at]
         repairs = [_minutes(v.started_at, v.ready_at) for v in recent if v.started_at and v.ready_at]
 
@@ -82,6 +82,6 @@ class WorkshopBoardStatsAPIView(APIView):
             'durations': by_title,
             'avg_wait_minutes': _avg(waits),
             'avg_repair_minutes': _avg(repairs),
-            'delivered_today': Visit.objects.filter(delivered_at__date=today).count(),
-            'received_today': Visit.objects.filter(created_at__date=today, is_imported=False).count(),
+            'delivered_today': Visit.objects.filter(kind='service', delivered_at__date=today).count(),
+            'received_today': Visit.objects.filter(kind='service', created_at__date=today, is_imported=False).count(),
         })

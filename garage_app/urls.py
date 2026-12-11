@@ -1,3 +1,4 @@
+from garage_app.views.counter_sale import CounterSaleAPIView, CounterSaleCancelAPIView
 from django.urls import path
 from garage_app.views.car import CarListCreateAPIView, CarRetrieveUpdateDestroyAPIView, CarModelListCreateAPIView, \
     CarModelRetrieveUpdateDestroyAPIView, car_is_in_garage, CarSearchAPIView, CarHistoryAPIView
@@ -35,6 +36,8 @@ urlpatterns = [
     path('customers/<uuid:pk>/', CustomerDetailAPIView.as_view(), name="customer_detail"),
     path('board/', WorkshopBoardStatsAPIView.as_view(), name="workshop_board"),
     path('visits/import/', VisitImportAPIView.as_view(), name="visit_import"),
+    path('counter-sales/', CounterSaleAPIView.as_view(), name="counter_sales"),
+    path('counter-sales/<int:pk>/cancel/', CounterSaleCancelAPIView.as_view(), name="counter_sale_cancel"),
     path('visits/search/', VisitSearchAPIView.as_view(), name="visit_search"),
     path('visits/', VisitListCreateAPIView.as_view(), name="visit_list_create"),
     path('visits/<int:pk>/', VistRetrieveUpdateDestroyAPIView.as_view(), name="visit_retrieve_update_destroy"),

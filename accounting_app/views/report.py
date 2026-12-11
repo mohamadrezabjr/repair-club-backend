@@ -169,7 +169,7 @@ class ExportCSVAPIView(APIView):
                 ['تاریخ', 'ویزیت', 'شماره فاکتور', 'پلاک', 'وضعیت', 'سرویس‌ها', 'کالاها', 'تخفیف',
                  'مالیات', 'جمع کل', 'پرداخت‌شده', 'مانده'],
                 [[timezone.localtime(v.created_at).date(), v.id, v.invoice_number or '',
-                  v.car.plate_number if v.car else '', v.get_status_display(), v.services_total,
+                  v.car.plate_number if v.car else ('فروش مستقیم' if v.kind == 'counter' else ''), v.get_status_display(), v.services_total,
                   v.products_total, v.discount, v.tax_amount, v.total_amount, v.paid_amount, v.balance]
                  for v in qs],
             )

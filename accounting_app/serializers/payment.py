@@ -47,7 +47,7 @@ class PaymentSerializer(serializers.ModelSerializer):
 
         if validated_data.get('method') == PaymentMethod.CHEQUE:
             visit = validated_data['visit']
-            owner = visit.car.owner if visit.car else None
+            owner = visit.owner
             counterparty = None
             if owner is not None:
                 profile = getattr(owner, 'profile', None)
