@@ -10,6 +10,9 @@ class Product(models.Model):
     name = models.CharField(max_length=100)
     # کد فنی / پارت‌نامبر کالا؛ برای جستجوی سریع
     code = models.CharField(max_length=60, blank=True, default='', db_index=True, verbose_name="کد کالا")
+    # بارکد کارخانه‌ای روی بسته‌بندی (EAN/UPC/Code128…)؛ با اسکن دوربین یا بارکدخوان ثبت می‌شود.
+    # خالی = ندارد؛ اگر پر باشد یکتاست تا هر اسکن دقیقاً به یک کالا برسد.
+    barcode = models.CharField(max_length=64, blank=True, default='', db_index=True, verbose_name="بارکد")
     # محل نگهداری در انبار (قفسه / ردیف)
     location = models.CharField(max_length=60, blank=True, default='', verbose_name="محل نگهداری")
     description = models.TextField(blank=True, null=True)
@@ -21,6 +24,11 @@ class Product(models.Model):
     reorder_level = models.PositiveIntegerField(null=True, blank=True, verbose_name="حد سفارش")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['barcode'], condition=~models.Q(barcode=''), name='uniq_product_barcode'),
+        ]
 
 class ProductOrder(models.Model):
     product = models.ForeignKey(Product, on_delete=models.SET_NULL, null=True)

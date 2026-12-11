@@ -10,6 +10,38 @@ from inventory_app.serializers.product import ProductReadSerializer, ProductWrit
     ProductOrderWriteSerializer, ProductOrderReadSerializer
 
 
+def barcode_variants(code):
+    """EAN-13 با صفر اول همان UPC-A است (و برعکس)؛ هر دو شکل جستجو می‌شوند."""
+    out = {code}
+    if re.fullmatch(r'0\d{12}', code):
+        out.add(code[1:])
+    if re.fullmatch(r'\d{12}', code):
+        out.add('0' + code)
+    return out
+
+
+def find_by_barcode(code, qs=None):
+    """
+    کالای یک اسکن، به ترتیب: بارکد کارخانه‌ای ← کد کالا ← برچسب «RC-<شناسه>» که برنامه چاپ می‌کند.
+    """
+    qs = Product.objects.all() if qs is None else qs
+    code = (code or '').strip()
+    if not code:
+        return []
+    variants = barcode_variants(code)
+    q_barcode = Q()
+    q_code = Q()
+    for v in variants:
+        q_barcode |= Q(barcode__iexact=v)
+        q_code |= Q(code__iexact=v)
+    for q in (q_barcode, q_code):
+        found = list(qs.filter(q))
+        if found:
+            return found
+    m = re.fullmatch(r'RC-?(\d+)', code, re.IGNORECASE)
+    return list(qs.filter(pk=int(m.group(1)))) if m else []
+
+
 class ProductListCreateAPIView(ReadSerializerResponseMixin, ListCreateAPIView):
     read_serializer_class = ProductReadSerializer
     permission_classes = [InventoryPermission]
@@ -18,13 +50,11 @@ class ProductListCreateAPIView(ReadSerializerResponseMixin, ListCreateAPIView):
         qs = Product.objects.all().select_related('product_type').order_by('name', 'id')
         barcode = (self.request.query_params.get('barcode') or '').strip()
         if barcode:
-            # برچسب کالا: کد کالا، یا «RC-<شناسه>» برای کالاهای بدون کد
-            m = re.fullmatch(r'RC-?(\d+)', barcode, re.IGNORECASE)
-            return qs.filter(Q(code__iexact=barcode) | Q(pk=int(m.group(1)) if m else -1))
+            return qs.filter(pk__in=[p.pk for p in find_by_barcode(barcode, qs)])
         q = (self.request.query_params.get('q') or '').strip()
         if q:
             qs = qs.filter(
-                Q(name__icontains=q) | Q(code__icontains=q) | Q(location__icontains=q)
+                Q(name__icontains=q) | Q(code__icontains=q) | Q(barcode__icontains=q) | Q(location__icontains=q)
                 | Q(product_type__name__icontains=q)
             )
         return qs

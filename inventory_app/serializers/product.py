@@ -26,6 +26,10 @@ class ProductReadSerializer(serializers.ModelSerializer):
         model = Product
         fields = '__all__'
 
+# ارقام فارسی/عربی → انگلیسی (ورود دستی بارکد با کیبورد فارسی)
+_FA_DIGITS = str.maketrans('۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩', '01234567890123456789')
+
+
 class ProductWriteSerializer(serializers.ModelSerializer):
     id = serializers.IntegerField(required=False, allow_null=True)
     product_type = ProductTypeSerializer(required=False, allow_null=True)
@@ -33,6 +37,8 @@ class ProductWriteSerializer(serializers.ModelSerializer):
     purchase_price = serializers.BigIntegerField(required=False, allow_null=True)
     selling_price = serializers.BigIntegerField(required=False, allow_null=True)
     stock = serializers.IntegerField(required=False, allow_null=True)
+    # صریح تعریف شده تا بررسی یکتایی خودکار DRF (پیام انگلیسی) جای validate_barcode را نگیرد
+    barcode = serializers.CharField(required=False, allow_blank=True, max_length=64)
     # علت تغییر موجودی هنگام ویرایش دستی (در کاردکس ثبت می‌شود)
     adjust_reason = serializers.CharField(required=False, allow_blank=True, write_only=True)
     adjust_note = serializers.CharField(required=False, allow_blank=True, write_only=True)
@@ -40,7 +46,18 @@ class ProductWriteSerializer(serializers.ModelSerializer):
     class Meta:
         model = Product
         fields = '__all__'
-        
+
+    def validate_barcode(self, value):
+        value = (value or '').strip().translate(_FA_DIGITS)
+        if value:
+            others = Product.objects.filter(barcode__iexact=value)
+            if self.instance is not None:
+                others = others.exclude(pk=self.instance.pk)
+            other = others.first()
+            if other is not None:
+                raise serializers.ValidationError(f'این بارکد قبلاً به کالای «{other.name}» داده شده است.')
+        return value
+
     @transaction.atomic
     def get_or_create_product(self, validated_data):
         id = validated_data.get('id')
@@ -87,7 +104,7 @@ class ProductWriteSerializer(serializers.ModelSerializer):
         for attr in ('name', 'selling_price', 'purchase_price', 'description'):
             if attr in validated_data and validated_data[attr] is not None:
                 setattr(instance, attr, validated_data[attr])
-        for attr in ('code', 'location'):
+        for attr in ('code', 'location', 'barcode'):
             if attr in validated_data:
                 setattr(instance, attr, (validated_data[attr] or '').strip())
         # حد سفارش را می‌توان خالی هم کرد (برگشت به آستانه‌ی پیش‌فرض)

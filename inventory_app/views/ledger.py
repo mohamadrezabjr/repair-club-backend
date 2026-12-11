@@ -149,9 +149,12 @@ class ProductLedgerAPIView(APIView):
 
 # ─── CSV ────────────────────────────────────────────────────────────────────
 
+_FA_DIGITS = str.maketrans('۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩', '01234567890123456789')
+
 PRODUCT_CSV_COLUMNS = [
     ('name', 'نام کالا'),
     ('code', 'کد کالا'),
+    ('barcode', 'بارکد'),
     ('product_type', 'دسته'),
     ('location', 'محل نگهداری'),
     ('stock', 'موجودی'),
@@ -173,7 +176,7 @@ class ProductExportCSVAPIView(APIView):
         w.writerow([label for _, label in PRODUCT_CSV_COLUMNS])
         for p in Product.objects.select_related('product_type').order_by('name'):
             w.writerow([
-                p.name, p.code, p.product_type.name if p.product_type else '', p.location,
+                p.name, p.code, p.barcode, p.product_type.name if p.product_type else '', p.location,
                 p.stock, p.purchase_price if p.purchase_price is not None else '',
                 p.selling_price, p.reorder_level if p.reorder_level is not None else '',
                 p.description or '',
@@ -198,7 +201,7 @@ def _int_or_none(v, field, errors, minimum=0):
 class ProductImportAPIView(APIView):
     """
     POST inventory/products/import/
-    { "rows": [{name, code, product_type, location, stock, purchase_price, selling_price,
+    { "rows": [{name, code, barcode, product_type, location, stock, purchase_price, selling_price,
                 reorder_level, description}], "dry_run": true|false }
 
     کالا با «کد» (اگر داشت) وگرنه با نام دقیق پیدا می‌شود؛ پیدا شد → به‌روزرسانی فیلدهای پرشده،
@@ -223,6 +226,7 @@ class ProductImportAPIView(APIView):
                 errors = []
                 name = str(raw.get('name') or '').strip()
                 code = str(raw.get('code') or '').strip()
+                barcode = str(raw.get('barcode') or '').strip().translate(_FA_DIGITS)
                 if not name:
                     errors.append('نام کالا خالی است.')
                 stock = _int_or_none(raw.get('stock'), 'موجودی', errors)
@@ -233,10 +237,20 @@ class ProductImportAPIView(APIView):
                 existing = None
                 if code:
                     existing = Product.objects.filter(code__iexact=code).first()
+                if existing is None and barcode:
+                    existing = Product.objects.filter(barcode__iexact=barcode).first()
                 if existing is None and name:
                     existing = Product.objects.filter(name__iexact=name).first()
                 if existing is None and selling is None and not errors:
                     errors.append('برای کالای جدید قیمت فروش لازم است.')
+
+                if barcode and not errors:
+                    other = Product.objects.filter(barcode__iexact=barcode)
+                    if existing is not None:
+                        other = other.exclude(pk=existing.pk)
+                    other = other.first()
+                    if other is not None:
+                        errors.append(f'بارکد «{barcode}» قبلاً به کالای «{other.name}» داده شده است.')
 
                 if errors:
                     results.append({'row': i, 'status': 'error', 'errors': errors})
@@ -253,6 +267,8 @@ class ProductImportAPIView(APIView):
                     p.name = name or p.name
                     if code:
                         p.code = code
+                    if barcode:
+                        p.barcode = barcode
                     if raw.get('location') not in (None, ''):
                         p.location = str(raw['location']).strip()
                     if ptype:
@@ -272,7 +288,7 @@ class ProductImportAPIView(APIView):
                     results.append({'row': i, 'status': 'updated', 'id': p.id, 'name': p.name})
                 else:
                     p = Product.objects.create(
-                        name=name, code=code, location=str(raw.get('location') or '').strip(),
+                        name=name, code=code, barcode=barcode, location=str(raw.get('location') or '').strip(),
                         product_type=ptype, selling_price=selling, purchase_price=purchase,
                         stock=stock or 0, reorder_level=reorder,
                         description=str(raw.get('description') or '') or None,

@@ -74,3 +74,38 @@ class InventoryTests(TestCase):
         res = self.client.get('/inventory/products/export/')
         self.assertTrue(res.content.decode('utf-8').startswith('﻿'))
         self.assertIn('BP-206', res.content.decode('utf-8'))
+
+    # ─── بارکد ───
+    def test_barcode_assign_unique_and_lookup(self):
+        # ساخت کالا با بارکد (ارقام فارسی از کیبورد فارسی تبدیل می‌شوند)
+        res = self.client.post('/inventory/products/', {'name': 'ضدیخ', 'selling_price': 450_000, 'stock': 3,
+                                                        'barcode': '۶۲۶۰۰۰۰۰۰۰۰۱۲'}, format='json')
+        self.assertEqual(res.status_code, 201, res.data)
+        self.assertEqual(res.data['barcode'], '6260000000012')
+        anti_id = res.data['id']
+        # همان بارکد برای کالای دیگر پذیرفته نمی‌شود (پیام نام کالای صاحب بارکد را دارد)
+        res = self.client.patch(f'/inventory/products/{self.p.id}/', {'barcode': '6260000000012'}, format='json')
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('ضدیخ', str(res.data['barcode']))
+        # ویرایش همان کالا با بارکد خودش اشکالی ندارد؛ و می‌شود بارکد را خالی کرد
+        res = self.client.patch(f'/inventory/products/{anti_id}/', {'barcode': '6260000000012', 'name': 'ضدیخ ۴ لیتری'}, format='json')
+        self.assertEqual(res.status_code, 200, res.data)
+        # چند کالا بدون بارکد (خالی) مشکل یکتایی ندارند
+        Product.objects.create(name='بی‌بارکد ۱', selling_price=1, stock=1)
+        Product.objects.create(name='بی‌بارکد ۲', selling_price=1, stock=1)
+        # جستجوی اسکن: بارکد، کد کالا، برچسب RC، و UPC-A معادل EAN-13
+        self.p.barcode = '036000291452'
+        self.p.save()
+        for code, expected in [('6260000000012', anti_id), ('BP-206', self.p.id), (f'RC-{anti_id}', anti_id),
+                               ('0036000291452', self.p.id), ('nothing', None)]:
+            res = self.client.get('/inventory/products/', {'barcode': code})
+            self.assertEqual([p['id'] for p in res.data], [expected] if expected else [], code)
+
+    def test_csv_import_with_barcode(self):
+        res = self.client.post('/inventory/products/import/', {'rows': [
+            {'name': 'روغن', 'barcode': '111', 'selling_price': '10'},
+            {'name': 'لنت جلو', 'code': 'BP-206', 'barcode': '111'},  # بارکد تکراری برای کالای دیگر
+        ]}, format='json')
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual([r['status'] for r in res.data['results']], ['created', 'error'])
+        self.assertEqual(Product.objects.get(name='روغن').barcode, '111')
