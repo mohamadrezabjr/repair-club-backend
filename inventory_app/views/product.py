@@ -2,6 +2,7 @@ import re
 from config.permissions import InventoryOrderPermission, InventoryPermission
 from rest_framework.generics import RetrieveUpdateDestroyAPIView, ListCreateAPIView
 from rest_framework.response import Response
+from rest_framework.views import APIView
 from rest_framework.permissions import IsAuthenticated, IsAdminUser
 from django.db import transaction
 from django.db.models import Q
@@ -146,3 +147,34 @@ class ProductOrderRetrieveUpdateDestroyAPIView(ReadSerializerResponseMixin, Retr
             product.save()
         instance.delete()
         return None
+
+class ProductSetCategoryAPIView(APIView):
+    """
+    POST inventory/products/set-category/
+    {"product_ids": [1, 2], "category": {"id": 3} | {"name": "فیلتر روغن"} | null}
+    چند کالا را یک‌جا به یک دسته می‌برد (نام = دسته‌ی هم‌نام یا جدید؛ null = بدون دسته).
+    """
+    permission_classes = [InventoryPermission]
+
+    @transaction.atomic
+    def post(self, request):
+        from inventory_app.categories import get_or_create_by_name
+        ids = request.data.get('product_ids')
+        if not isinstance(ids, list) or not ids or not all(isinstance(i, int) for i in ids):
+            return Response({'product_ids': ['دست‌کم یک کالا انتخاب کنید.']}, status=400)
+        ref = request.data.get('category')
+        if ref is None:
+            category = None
+        elif isinstance(ref, dict) and ref.get('id'):
+            category = ProductType.objects.filter(pk=ref['id']).first()
+            if category is None:
+                return Response({'category': ['دسته پیدا نشد.']}, status=400)
+        elif isinstance(ref, dict) and str(ref.get('name') or '').strip():
+            category = get_or_create_by_name(ProductType, ref['name'])
+        else:
+            return Response({'category': ['دسته نامعتبر است.']}, status=400)
+        updated = Product.objects.filter(pk__in=ids).update(product_type=category)
+        return Response({
+            'updated': updated,
+            'category': ProductTypeSerializer(category).data if category else None,
+        })

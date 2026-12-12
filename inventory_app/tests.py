@@ -109,3 +109,20 @@ class InventoryTests(TestCase):
         self.assertEqual(res.status_code, 200, res.data)
         self.assertEqual([r['status'] for r in res.data['results']], ['created', 'error'])
         self.assertEqual(Product.objects.get(name='روغن').barcode, '111')
+
+    def test_set_category_bulk(self):
+        from inventory_app.models import ProductType
+        other = Product.objects.create(name='فیلتر هوا', selling_price=1, stock=1)
+        url = '/inventory/products/set-category/'
+        res = self.client.post(url, {'product_ids': [self.p.id, other.id], 'category': {'name': 'فیلتر'}}, format='json')
+        self.assertEqual(res.data['updated'], 2, res.data)
+        cat_id = res.data['category']['id']
+        # نام نزدیک (ی عربی) همان دسته را برمی‌گرداند، تکراری ساخته نمی‌شود
+        res = self.client.post(url, {'product_ids': [other.id], 'category': {'name': 'فيلتر '}}, format='json')
+        self.assertEqual(res.data['category']['id'], cat_id)
+        self.assertEqual(ProductType.objects.count(), 1)
+        res = self.client.post(url, {'product_ids': [other.id], 'category': None}, format='json')
+        other.refresh_from_db()
+        self.assertIsNone(other.product_type_id)
+        self.assertEqual(self.client.post(url, {'product_ids': [], 'category': None}, format='json').status_code, 400)
+        self.assertEqual(self.client.post(url, {'product_ids': [other.id], 'category': {'id': 999}}, format='json').status_code, 400)

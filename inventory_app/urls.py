@@ -1,4 +1,5 @@
 from django.urls import path
+from inventory_app.views.product import ProductSetCategoryAPIView
 from inventory_app.views.product import ProductListCreateAPIView, ProductTypeListCreateAPIView,\
     ProductRetrieveUpdateDestroyAPIView, ProductTypeRetrieveUpdateDestroyAPIView, \
     ProductTypeRetrieveUpdateDestroyAPIView,ProductOrderListCreateAPIView, ProductOrderRetrieveUpdateDestroyAPIView
@@ -11,6 +12,7 @@ from inventory_app.views.ledger import ProductAdjustAPIView, StockAdjustmentList
 
 urlpatterns = [
     path('products/export/', ProductExportCSVAPIView.as_view(), name='product-export'),
+    path('products/set-category/', ProductSetCategoryAPIView.as_view(), name='product-set-category'),
     path('products/import/', ProductImportAPIView.as_view(), name='product-import'),
     path('products/<int:pk>/adjust/', ProductAdjustAPIView.as_view(), name='product-adjust'),
     path('products/<int:pk>/ledger/', ProductLedgerAPIView.as_view(), name='product-ledger'),
