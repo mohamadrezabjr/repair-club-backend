@@ -17,8 +17,10 @@ class ProductTypeSerializer(serializers.ModelSerializer):
                 return product_type
             except ProductType.DoesNotExist:
                 raise serializers.ValidationError(f"product_type with id {id} does not exist.")
-        product_type = ProductType.objects.create(**validated_data)
-        return product_type
+        # دسته‌ی هم‌نام موجود دوباره ساخته نمی‌شود (ی/ک عربی و فاصله‌ها یکسان‌سازی می‌شوند)
+        from inventory_app.categories import get_or_create_by_name
+        return get_or_create_by_name(ProductType, validated_data.get('name'),
+                                     description=validated_data.get('description'))
         
 class ProductReadSerializer(serializers.ModelSerializer):
     product_type = ProductTypeSerializer(read_only=True)

@@ -1,6 +1,7 @@
 import re
 from config.permissions import InventoryOrderPermission, InventoryPermission
 from rest_framework.generics import RetrieveUpdateDestroyAPIView, ListCreateAPIView
+from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated, IsAdminUser
 from django.db import transaction
 from django.db.models import Q
@@ -78,15 +79,44 @@ class ProductTypeListCreateAPIView(ListCreateAPIView):
     permission_classes = [InventoryPermission]
 
     def get_queryset(self):
-        queryset = ProductType.objects.all()
+        queryset = ProductType.objects.all().order_by('name')
         name = self.request.query_params.get('name', '').strip()
         qs = queryset.filter(name__icontains=name)
         return qs
 
+    def create(self, request, *args, **kwargs):
+        # دسته‌ی هم‌نام دوباره ساخته نمی‌شود
+        from inventory_app.categories import get_or_create_by_name
+        obj = get_or_create_by_name(ProductType, request.data.get('name'), description=request.data.get('description'))
+        if obj is None:
+            return Response({'name': ['نام دسته خالی است.']}, status=400)
+        return Response(ProductTypeSerializer(obj).data, status=201)
+
 class ProductTypeRetrieveUpdateDestroyAPIView(RetrieveUpdateDestroyAPIView):
+    """تغییر نام دسته؛ اگر نام دسته‌ی دیگری باشد، دو دسته ادغام می‌شوند. حذف: کالاها بدون دسته می‌شوند."""
     queryset = ProductType.objects.all()
     serializer_class = ProductTypeSerializer
     permission_classes = [InventoryPermission]
+
+    @transaction.atomic
+    def update(self, request, *args, **kwargs):
+        from inventory_app.categories import find_by_name, rename_or_merge
+        obj = self.get_object()
+        if 'name' not in request.data:
+            return super().update(request, *args, **kwargs)
+        target = find_by_name(ProductType, request.data.get('name'), exclude_pk=obj.pk)
+        if target is not None:
+            # سرویس‌هایی که به این دسته نیاز داشتند، به دسته‌ی ادغام‌شده نیاز پیدا می‌کنند
+            for svc in obj.services.all():
+                svc.products_needed.add(target)
+        try:
+            result, merged = rename_or_merge(obj, request.data.get('name'), 'products')
+        except ValueError as e:
+            return Response({'name': [str(e)]}, status=400)
+        if 'description' in request.data and not merged:
+            result.description = request.data.get('description') or None
+            result.save(update_fields=['description'])
+        return Response({**ProductTypeSerializer(result).data, 'merged': merged})
 
 class ProductOrderListCreateAPIView(ReadSerializerResponseMixin, ListCreateAPIView):
     read_serializer_class = ProductOrderReadSerializer

@@ -10,9 +10,12 @@ POST garage/visits/import/
     "owner_phone": "0912...", "owner_first_name": "", "owner_last_name": "",
     "car_model": "پژو ۲۰۶", "manufacturing_year": 1395,
     "mileage": 120000, "next_mileage": 125000,
-    "services": [{"title": "تعویض روغن", "price": 350000}],
+    "services": [{"title": "تعویض روغن", "price": 350000,
+                  "service_id": null,                 # سرویس فهرست؛ یا:
+                  "new_service": false, "category": "روغن"}],   # ساخت سرویس جدید در فهرست با این دسته
     "parts": [{"title": "فیلتر روغن", "product_id": null, "quantity": 1, "unit_price": 150000,
-               "unit_purchase_price": null}],
+               "unit_purchase_price": null,          # قیمت خرید آن موقع (اختیاری؛ برای سود همان ماه)
+               "new_product": false, "category": "فیلتر روغن"}],  # ساخت کالای جدید (موجودی ۰، «فقط سوابق»)
     "discount": 0,
     "paid_amount": null,                       # خالی = تسویه‌ی کامل
     "payment_method": "cash",
@@ -26,6 +29,10 @@ POST garage/visits/import/
 - وضعیت «تحویل‌شده»، بدون پیامک، بدون شماره فاکتور، و بدون کسر از موجودی فعلی انبار.
 - اگر برای همین خودرو در همان روز سابقه‌ی واردشده وجود داشته باشد، تکراری حساب و رد می‌شود.
 - اطلاعات خودرو/مالک فقط اگر خالی باشند تکمیل می‌شوند.
+- قیمت هر ردیف همان قیمتِ آن موقع است (نه قیمت فعلی فهرست). کالای انتخاب‌شده از انبار کم نمی‌شود.
+- سرویس/کالایی که در فهرست نیست می‌تواند همان‌جا با دسته‌اش ساخته شود؛ کالای جدید با موجودی ۰ و
+  «فقط سوابق» ساخته می‌شود (در لیست خرید نمی‌آید تا وقتی برایش موجودی وارد شود).
+- عنوانی که دقیقاً هم‌نام یک سرویس/کالای فهرست است خودکار به آن وصل می‌شود (برای گزارش دسته‌ها).
 """
 from datetime import date as date_cls, datetime, time
 
@@ -39,9 +46,10 @@ from accounting_app.models import Payment
 from accounting_app.models.transaction import PaymentMethod
 from auth_app.models import Profile, User
 from config.permissions import PaymentPermission
-from garage_app.models import Car, CarModel, ServiceOrder, Visit
+from garage_app.models import Car, CarModel, Service, ServiceCategory, ServiceOrder, Visit
 from garage_app.serializers.visit import sync_car_from_visit
-from inventory_app.models import Product, ProductOrder
+from inventory_app.categories import clean_name, get_or_create_by_name, name_key
+from inventory_app.models import Product, ProductOrder, ProductType
 
 MAX_ROWS = 2000
 PLATE_LETTERS = {k for k, _ in Car.PLATE_LETTERS}
@@ -73,6 +81,16 @@ def _num(value, label, errors, *, minimum=0, maximum=None, required=False):
 def _text(value, limit=None):
     s = str(value or '').strip()
     return s[:limit] if limit else s
+
+
+def _flag(value):
+    return value is True or str(value).lower() in ('1', 'true', 'yes')
+
+
+def _match(items, attr, title):
+    """فهرست (کش‌شده) سرویس/کالا با نام یکسان‌سازی‌شده؛ None اگر نبود."""
+    key = name_key(title)
+    return next((o for o in items if name_key(getattr(o, attr)) == key), None) if key else None
 
 
 def parse_row(raw, today):
@@ -121,11 +139,21 @@ def parse_row(raw, today):
     for i, s in enumerate(raw.get('services') or []):
         if not isinstance(s, dict):
             continue
-        title = _text(s.get('title'), 100)
+        title = clean_name(_text(s.get('title'), 100))
+        service = None
+        sid = s.get('service_id')
+        if sid not in (None, ''):
+            service = Service.objects.filter(pk=sid).first()
+            if not service:
+                errors.append(f'سرویس ردیف {i + 1} در فهرست پیدا نشد.')
         price = _num(s.get('price'), f'مبلغ سرویس {i + 1}', errors, required=True)
-        if not title and price is None:
+        if not title and not service and price is None:
             continue
-        services.append({'title': title or 'سرویس', 'price': price or 0})
+        new = _flag(s.get('new_service')) and not service
+        if new and not title:
+            errors.append(f'نام سرویس جدید ردیف {i + 1} خالی است.')
+        services.append({'title': title or (service.title if service else 'سرویس'), 'price': price or 0,
+                         'service': service, 'new': new, 'category': clean_name(_text(s.get('category'), 100))})
 
     parts = []
     for i, p in enumerate(raw.get('parts') or []):
@@ -150,8 +178,10 @@ def parse_row(raw, today):
             errors.append(f'نام قطعه {i + 1} خالی است.')
             continue
         cost = _num(p.get('unit_purchase_price'), f'قیمت خرید قطعه {i + 1}', errors)
-        parts.append({'title': title or None, 'product': product, 'quantity': qty,
-                      'unit_price': unit, 'unit_purchase_price': cost})
+        parts.append({'title': clean_name(title) or None, 'product': product, 'quantity': qty,
+                      'unit_price': unit, 'unit_purchase_price': cost,
+                      'new': _flag(p.get('new_product')) and not product,
+                      'category': clean_name(_text(p.get('category'), 100))})
 
     if not services and not parts:
         errors.append('حداقل یک سرویس یا قطعه با مبلغ لازم است.')
@@ -219,6 +249,32 @@ def _resolve_model(name):
     return CarModel.objects.filter(model__iexact=name).first() or CarModel.objects.create(model=name)
 
 
+def _service_for(s):
+    """سرویس فهرست برای یک ردیف: انتخاب‌شده، هم‌نام موجود، یا (اگر خواسته شده) سرویس جدید."""
+    if s['service']:
+        return s['service']
+    found = _match(Service.objects.all(), 'title', s['title'])
+    if found or not s['new']:
+        return found
+    return Service.objects.create(
+        title=s['title'], base_price=s['price'] or None,
+        category=get_or_create_by_name(ServiceCategory, s['category']),
+    )
+
+
+def _product_for(p):
+    """کالای فهرست برای یک ردیف؛ کالای جدید با موجودی ۰ و «فقط سوابق» (از انبار چیزی کم نمی‌شود)."""
+    if p['product']:
+        return p['product']
+    found = _match(Product.objects.all(), 'name', p['title'])
+    if found or not p['new']:
+        return found
+    return Product.objects.create(
+        name=p['title'], selling_price=p['unit_price'], purchase_price=p['unit_purchase_price'],
+        stock=0, stocked=False, product_type=get_or_create_by_name(ProductType, p['category']),
+    )
+
+
 def import_row(row, user):
     """ثبت یک ردیف معتبر؛ خروجی (status, visit|None, car)."""
     car = Car.objects.filter(**row['plate']).first()
@@ -265,10 +321,11 @@ def import_row(row, user):
     )
     so_ids = []
     for s in row['services']:
-        so = ServiceOrder.objects.create(title=s['title'], price=s['price'], status='done')
+        so = ServiceOrder.objects.create(title=s['title'], service=_service_for(s), price=s['price'], status='done')
         so_ids.append(so.id)
     po_ids = []
     for p in row['parts']:
+        p['product'] = _product_for(p)
         po = ProductOrder.objects.create(
             product=p['product'], title=None if p['product'] else p['title'],
             quantity=p['quantity'], unit_price=p['unit_price'],

@@ -175,6 +175,9 @@ def receivables_summary():
     return {'count': len(debtors), 'amount': sum(v.balance for v in debtors)}
 
 
+UNCATEGORIZED = 'بدون دسته'
+
+
 def top_items(date_from, date_to, limit=10):
     services = defaultdict(lambda: {'count': 0, 'revenue': 0})
     for so in active_service_orders(date_from, date_to).select_related('service'):
@@ -188,7 +191,36 @@ def top_items(date_from, date_to, limit=10):
         .annotate(revenue=Sum(SALE_EXPR), cost=Sum(COST_EXPR), qty=Coalesce(Sum('quantity'), Value(0)))
         .order_by('-revenue')[:limit]
     )
+    # فروش به تفکیک دسته (مبلغ ردیف‌ها، قبل از تخفیف کل فاکتور)
+    svc_cats = defaultdict(lambda: {'count': 0, 'revenue': 0})
+    for so in active_service_orders(date_from, date_to).select_related('service__category'):
+        cat = so.service.category if so.service else None
+        key = (cat.id, cat.name) if cat else (None, UNCATEGORIZED)
+        svc_cats[key]['count'] += 1
+        svc_cats[key]['revenue'] += so.price or 0
+    prod_cats = (
+        active_product_orders(date_from, date_to)
+        .values('product__product_type_id', 'product__product_type__name')
+        .annotate(revenue=Sum(SALE_EXPR), cost=Sum(COST_EXPR), qty=Coalesce(Sum('quantity'), Value(0)))
+    )
     return {
+        'service_categories': sorted(
+            ({'category_id': k[0], 'name': k[1], **v} for k, v in svc_cats.items()), key=lambda r: -r['revenue']
+        ),
+        'product_categories': sorted(
+            (
+                {
+                    'category_id': c['product__product_type_id'],
+                    'name': c['product__product_type__name'] or UNCATEGORIZED,
+                    'quantity': c['qty'],
+                    'revenue': c['revenue'] or 0,
+                    'cost': c['cost'] or 0,
+                    'profit': (c['revenue'] or 0) - (c['cost'] or 0),
+                }
+                for c in prod_cats
+            ),
+            key=lambda r: -r['revenue'],
+        ),
         'services': sorted(
             ({'title': t, **v} for t, v in services.items()), key=lambda r: -r['revenue']
         )[:limit],

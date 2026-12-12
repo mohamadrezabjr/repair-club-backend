@@ -1,6 +1,7 @@
 from django.db import models
 
 class ProductType(models.Model):
+    """دسته‌بندی کالا (مثلاً «فیلتر روغن»)؛ چند کالا زیر یک دسته."""
     name = models.CharField(max_length=100)
     description = models.TextField(blank=True, null=True)
     def __str__(self):
@@ -22,6 +23,9 @@ class Product(models.Model):
     stock = models.IntegerField()
     # حد سفارش؛ اگر خالی باشد آستانه‌ی پیش‌فرض گزارش انبار استفاده می‌شود
     reorder_level = models.PositiveIntegerField(null=True, blank=True, verbose_name="حد سفارش")
+    # False = فقط برای سوابق قبلی تعریف شده و در انبار نگه‌داری نمی‌شود: در «رو به اتمام / لیست خرید» نمی‌آید.
+    # با اولین ورود موجودی (stock > 0) خودکار کالای انبار می‌شود.
+    stocked = models.BooleanField(default=True, verbose_name="کالای انبار")
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
@@ -29,6 +33,15 @@ class Product(models.Model):
         constraints = [
             models.UniqueConstraint(fields=['barcode'], condition=~models.Q(barcode=''), name='uniq_product_barcode'),
         ]
+
+    def save(self, *args, **kwargs):
+        # کالایی که موجودی گرفت (ورود کالا، اصلاح، ویرایش) دیگر «فقط سوابق» نیست
+        if self.stock and self.stock > 0 and not self.stocked:
+            self.stocked = True
+            update_fields = kwargs.get('update_fields')
+            if update_fields is not None and 'stocked' not in update_fields:
+                kwargs['update_fields'] = [*update_fields, 'stocked']
+        super().save(*args, **kwargs)
 
 class ProductOrder(models.Model):
     product = models.ForeignKey(Product, on_delete=models.SET_NULL, null=True)

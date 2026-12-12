@@ -2,7 +2,8 @@ from garage_app.views.counter_sale import CounterSaleAPIView, CounterSaleCancelA
 from django.urls import path
 from garage_app.views.car import CarListCreateAPIView, CarRetrieveUpdateDestroyAPIView, CarModelListCreateAPIView, \
     CarModelRetrieveUpdateDestroyAPIView, car_is_in_garage, CarSearchAPIView, CarHistoryAPIView
-from garage_app.views.service import ServiceRetrieveUpdateDestroyAPIView, ServiceListCreateAPIView, \
+from garage_app.views.service import ServiceCategoryDetailAPIView, ServiceCategoryListCreateAPIView, \
+    ServiceRetrieveUpdateDestroyAPIView, ServiceListCreateAPIView, \
     ServiceOrderListCreateAPIView, ServiceOrderRetrieveUpdateDestroyAPIView
 from garage_app.views.staff import StaffListCreateAPIView, StaffRetrieveUpdateDestroyAPIView, StaffRoleListCreateAPIView, StaffRoleRetrieveUpdateDestroyAPIView
 from garage_app.views.plate import PlateRecognizeAPIView
@@ -21,6 +22,8 @@ urlpatterns = [
     path('models/<int:pk>', CarModelRetrieveUpdateDestroyAPIView.as_view(), name="car_model_retrieve_update_destroy"),
 
     path('services/', ServiceListCreateAPIView.as_view(), name="service_list_create"),
+    path('service-categories/', ServiceCategoryListCreateAPIView.as_view(), name='service_category_list'),
+    path('service-categories/<int:pk>/', ServiceCategoryDetailAPIView.as_view(), name='service_category_detail'),
     path('services/<int:pk>', ServiceRetrieveUpdateDestroyAPIView.as_view(), name="service_retrieve_update_destroy"),
 
     path('service_orders/', ServiceOrderListCreateAPIView.as_view(), name="service_order_list_create"),

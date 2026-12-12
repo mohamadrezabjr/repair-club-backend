@@ -88,7 +88,8 @@ class InventoryReportAPIView(APIView):
         # آخرین خرید هر کالا (تأمین‌کننده و قیمت) برای «لیست خرید»
         last_entry = StockEntry.objects.filter(product=OuterRef('pk')).order_by('-created_at')
         low_qs = (
-            products.filter(stock__lte=F('effective_reorder'))
+            # کالاهای «فقط سوابق» (در انبار نگه‌داری نمی‌شوند) در لیست خرید نمی‌آیند
+            products.filter(stocked=True, stock__lte=F('effective_reorder'))
             .annotate(
                 last_supplier=Subquery(last_entry.values('supplier')[:1]),
                 last_supplier_id=Subquery(last_entry.values('supplier_ref')[:1]),
@@ -107,7 +108,7 @@ class InventoryReportAPIView(APIView):
                 'last_supplier': p.last_supplier, 'last_supplier_id': p.last_supplier_id,
                 'last_purchase_at': p.last_purchase_at,
             })
-        out_of_stock = products.filter(stock__lte=0).count()
+        out_of_stock = products.filter(stocked=True, stock__lte=0).count()
 
         # کالاهای کم‌گردش: موجودی دارند ولی در N روز اخیر فروش نرفته‌اند
         since = timezone.now() - timedelta(days=slow_days)

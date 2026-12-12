@@ -658,3 +658,99 @@ class CounterSaleTests(TestCase):
         self.assertEqual(self.antifreeze.stock, 5)
         self.assertEqual(Visit.objects.get(pk=vid).status, 'cancelled')
         self.assertEqual(self.c.post(f'/garage/counter-sales/{vid}/cancel/').status_code, 400)
+
+
+class CategoriesAndHistoryImportTests(TestCase):
+    """دسته‌بندی کالا/سرویس، و ورود سوابق قبلی با انتخاب یا ساخت کالا/سرویس."""
+
+    def setUp(self):
+        from datetime import date
+        self.admin = User.objects.create_superuser(phone='09120000009', password='x')
+        self.c = APIClient()
+        self.c.force_authenticate(self.admin)
+        self.day = date(2025, 6, 1).isoformat()
+        self.filter = Product.objects.create(name='فیلتر روغن سرکان', selling_price=500_000, purchase_price=400_000, stock=7)
+
+    def _import(self, services=(), parts=(), **extra):
+        row = {'date': self.day, **PLATE, 'services': list(services), 'parts': list(parts), **extra}
+        return self.c.post('/garage/visits/import/', {'rows': [row], 'dry_run': False}, format='json')
+
+    def test_product_category_dedup_and_merge(self):
+        from inventory_app.models import ProductType
+        a = self.c.post('/inventory/product_types/', {'name': 'فیلتر روغن'}, format='json').data
+        b = self.c.post('/inventory/product_types/', {'name': ' فيلتر  روغن '}, format='json').data  # ی عربی، فاصله
+        self.assertEqual(a['id'], b['id'])
+        other = ProductType.objects.create(name='فیلترها')
+        self.filter.product_type = other
+        self.filter.save()
+        # تغییر نام «فیلترها» به «فیلتر روغن» = ادغام
+        res = self.c.patch(f'/inventory/product_types/{other.id}/', {'name': 'فیلتر روغن'}, format='json')
+        self.assertTrue(res.data['merged'])
+        self.filter.refresh_from_db()
+        self.assertEqual(self.filter.product_type_id, a['id'])
+        self.assertFalse(ProductType.objects.filter(pk=other.id).exists())
+
+    def test_service_category_create_reuse_and_merge(self):
+        from garage_app.models import Service, ServiceCategory
+        r1 = self.c.post('/garage/services/', {'title': 'تعویض روغن', 'base_price': 1, 'category': {'id': None, 'name': 'روغن'}}, format='json')
+        r2 = self.c.post('/garage/services/', {'title': 'تعویض روغن گیربکس', 'base_price': 1, 'category': {'id': None, 'name': 'روغن'}}, format='json')
+        self.assertEqual(r1.status_code, 201, r1.data)
+        self.assertEqual(r1.data['category']['id'], r2.data['category']['id'])
+        self.assertEqual(ServiceCategory.objects.count(), 1)
+        brake = self.c.post('/garage/service-categories/', {'name': 'ترمز'}, format='json').data
+        self.c.patch(f"/garage/services/{r2.data['id']}", {'category': {'id': brake['id']}}, format='json')
+        self.assertEqual(Service.objects.get(pk=r2.data['id']).category_id, brake['id'])
+        res = self.c.patch(f"/garage/service-categories/{brake['id']}/", {'name': 'روغن'}, format='json')
+        self.assertTrue(res.data['merged'])
+        self.assertEqual(Service.objects.filter(category__name='روغن').count(), 2)
+        listed = self.c.get('/garage/services/').data
+        self.assertTrue(all('order_count' in s for s in listed))
+
+    def test_import_existing_product_keeps_stock_and_historical_price(self):
+        res = self._import(parts=[{'title': 'x', 'product_id': self.filter.id, 'quantity': 2,
+                                   'unit_price': 300_000, 'unit_purchase_price': 200_000}])
+        self.assertEqual(res.data['created'], 1, res.data)
+        self.filter.refresh_from_db()
+        self.assertEqual(self.filter.stock, 7)  # از انبار کم نشد
+        po = ProductOrder.objects.get(product=self.filter)
+        self.assertEqual((po.unit_price, po.unit_purchase_price, po.affects_stock), (300_000, 200_000, False))
+        # کاردکس کالا این ردیف را جزو خروج انبار حساب نمی‌کند
+        ledger = self.c.get(f'/inventory/products/{self.filter.id}/ledger/').data
+        self.assertEqual((ledger['total_out'], ledger['current_stock']), (0, 7))
+
+    def test_import_creates_records_only_product_and_service_with_categories(self):
+        from garage_app.models import Service
+        res = self._import(
+            services=[{'title': 'تنظیم موتور', 'price': 800_000, 'new_service': True, 'category': 'موتور'}],
+            parts=[{'title': 'شمع ایریدیوم', 'quantity': 4, 'unit_price': 250_000, 'new_product': True,
+                    'category': 'شمع'}],
+        )
+        self.assertEqual(res.data['created'], 1, res.data)
+        svc = Service.objects.get(title='تنظیم موتور')
+        self.assertEqual((svc.category.name, svc.base_price), ('موتور', 800_000))
+        p = Product.objects.get(name='شمع ایریدیوم')
+        self.assertEqual((p.stock, p.stocked, p.product_type.name, p.selling_price), (0, False, 'شمع', 250_000))
+        # در لیست خرید / ناموجود نمی‌آید
+        report = self.c.get('/inventory/report/').data
+        self.assertNotIn(p.id, [r['id'] for r in report['low_stock']])
+        # همان کالا دوباره ساخته نمی‌شود (هم‌نام)
+        self._import(parts=[{'title': 'شمع ايريديوم', 'quantity': 1, 'unit_price': 1, 'new_product': True}],
+                     plate_first=13)
+        self.assertEqual(Product.objects.filter(name__contains='یریدیوم').count(), 1)
+        # با ورود موجودی، کالای انبار می‌شود
+        self.c.post('/inventory/stock_entries/', {'product': p.id, 'quantity': 3, 'unit_purchase_price': 200_000}, format='json')
+        p.refresh_from_db()
+        self.assertTrue(p.stocked)
+
+    def test_free_text_title_links_to_catalog_and_category_report(self):
+        from inventory_app.models import ProductType
+        self.filter.product_type = ProductType.objects.create(name='فیلتر روغن')
+        self.filter.save()
+        self._import(parts=[{'title': 'فیلتر روغن سرکان', 'quantity': 1, 'unit_price': 450_000}],
+                     services=[{'title': 'کار آزاد', 'price': 100_000}])
+        po = ProductOrder.objects.get()
+        self.assertEqual(po.product_id, self.filter.id)
+        top = self.c.get('/accounting/reports/top-items/', {'date_from': self.day, 'date_to': self.day}).data
+        self.assertEqual(top['product_categories'][0]['name'], 'فیلتر روغن')
+        self.assertEqual(top['product_categories'][0]['revenue'], 450_000)
+        self.assertEqual(top['service_categories'][0]['name'], 'بدون دسته')

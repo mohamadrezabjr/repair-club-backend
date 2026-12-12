@@ -2,8 +2,22 @@ from django.db import models
 from garage_app.models.car import CarModel
 from garage_app.models.staff import Staff
 
+class ServiceCategory(models.Model):
+    """دسته‌بندی سرویس (مثلاً «تعویض روغن»، «برق خودرو»)."""
+    name = models.CharField(max_length=100)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['name']
+
+    def __str__(self):
+        return self.name
+
+
 class Service(models.Model):
     title = models.CharField(max_length=100)
+    category = models.ForeignKey(ServiceCategory, on_delete=models.SET_NULL, null=True, blank=True,
+                                 related_name='services', verbose_name="دسته")
     description = models.TextField(null=True, blank=True)
     car_model = models.ForeignKey(CarModel, on_delete=models.SET_NULL, null=True)
     base_price = models.BigIntegerField(null=True, blank=True)

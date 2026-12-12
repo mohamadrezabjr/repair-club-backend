@@ -1,10 +1,32 @@
 from django.utils import timezone
 from django.db import transaction
 from rest_framework import serializers
-from garage_app.models import Service, ServiceOrder, Staff
+from garage_app.models import Service, ServiceCategory, ServiceOrder, Staff
 from garage_app.serializers.car import CarModelReadSerializer
 from garage_app.serializers.staff import StaffReadSerializer
 from inventory_app.serializers.product import ProductTypeSerializer
+
+
+class ServiceCategorySerializer(serializers.ModelSerializer):
+    id = serializers.IntegerField(required=False, allow_null=True)
+    name = serializers.CharField(required=False, allow_blank=True, allow_null=True, max_length=100)
+
+    class Meta:
+        model = ServiceCategory
+        fields = ['id', 'name']
+
+
+def resolve_service_category(data):
+    """{id} ← دسته‌ی موجود، {name} ← دسته‌ی هم‌نام یا جدید، null/خالی ← بدون دسته."""
+    from inventory_app.categories import get_or_create_by_name
+    if not data:
+        return None
+    if data.get('id'):
+        try:
+            return ServiceCategory.objects.get(pk=data['id'])
+        except ServiceCategory.DoesNotExist:
+            raise serializers.ValidationError({'category': 'دسته‌ی سرویس پیدا نشد.'})
+    return get_or_create_by_name(ServiceCategory, data.get('name'))
 
 
 class ServiceWriteSerializer(serializers.ModelSerializer):
@@ -12,6 +34,7 @@ class ServiceWriteSerializer(serializers.ModelSerializer):
     id = serializers.IntegerField(allow_null=True, required=False)
     title = serializers.CharField(max_length=100, required=False, allow_null=True)
     products_needed = ProductTypeSerializer(many=True, required=False, allow_null=True)
+    category = ServiceCategorySerializer(required=False, allow_null=True)
 
     @transaction.atomic
     def get_or_create_service(self, validated_data):
@@ -24,6 +47,7 @@ class ServiceWriteSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError("Service does not exist")
                 
         validated_data.pop('id', None)
+        validated_data['category'] = resolve_service_category(validated_data.pop('category', None))
         products_needed_data = validated_data.pop('products_needed', None) or []
         products_needed_to_add = []
 
@@ -42,6 +66,8 @@ class ServiceWriteSerializer(serializers.ModelSerializer):
     @transaction.atomic
     def update(self, instance, validated_data):
         validated_data.pop('id', None)
+        if 'category' in validated_data:
+            validated_data['category'] = resolve_service_category(validated_data.pop('category'))
         products_needed_data = validated_data.pop('products_needed', None)
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
@@ -60,6 +86,9 @@ class ServiceReadSerializer(serializers.ModelSerializer):
     """ Serializer for retrieving service information. """
     car_model = CarModelReadSerializer(read_only=True)
     products_needed = ProductTypeSerializer(read_only=True, many=True)
+    category = ServiceCategorySerializer(read_only=True)
+    # تعداد دفعات استفاده (فقط در فهرست سرویس‌ها)
+    order_count = serializers.IntegerField(read_only=True)
     class Meta:
         model = Service
         fields = '__all__'
