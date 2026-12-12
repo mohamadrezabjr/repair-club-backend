@@ -32,15 +32,26 @@ DEBUG = os.environ.get('DJANGO_DEBUG', '1') == '1'
 
 ALLOWED_HOSTS = [h for h in os.environ.get('DJANGO_ALLOWED_HOSTS', '').split(',') if h]
 
+# آدرس(های) سایت در سرور، جدا با ویرگول؛ مثلاً DJANGO_SITE_ORIGINS=https://185.93.88.128,https://example.ir
+_SITE_ORIGINS = [o.strip().rstrip('/') for o in os.environ.get('DJANGO_SITE_ORIGINS', '').split(',') if o.strip()]
+
 CORS_ALLOWED_ORIGINS = [
     "http://localhost:3000",
     "http://127.0.0.1:3000",
+    *_SITE_ORIGINS,
 ]
 
 CSRF_TRUSTED_ORIGINS = [
     "http://localhost:3000",
     "http://127.0.0.1:3000",
+    *_SITE_ORIGINS,
 ]
+
+# پشت nginx با HTTPS: درخواست‌ها به‌صورت http به جنگو می‌رسند؛ nginx سربرگ X-Forwarded-Proto را می‌فرستد
+if os.environ.get('DJANGO_BEHIND_HTTPS_PROXY') == '1':
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
 
 CORS_ALLOW_CREDENTIALS = True
 
@@ -206,10 +217,12 @@ AUTH_USER_MODEL = 'auth_app.User'
 # https://docs.djangoproject.com/en/6.0/howto/static-files/
 
 STATIC_URL = 'static/'
+# در سرور: python manage.py collectstatic و nginx این پوشه را در /static/ سرو می‌کند
+STATIC_ROOT = Path(os.environ.get('STATIC_ROOT', BASE_DIR / 'staticfiles'))
 
 # ── فایل‌های آپلودی (عکس پذیرش) ──
 MEDIA_URL = 'media/'
-MEDIA_ROOT = BASE_DIR / 'media'
+MEDIA_ROOT = Path(os.environ.get('MEDIA_ROOT', BASE_DIR / 'media'))
 
 # ── پیامک ──
 # SMS_PROVIDER: 'test' (فقط لاگ) یا 'kavenegar'

@@ -227,3 +227,6 @@ files
 .idea/**/shelf
 backups/
 .dev-admin-credentials
+
+# collectstatic (سرور)
+staticfiles/
