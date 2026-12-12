@@ -229,7 +229,9 @@ MEDIA_ROOT = Path(os.environ.get('MEDIA_ROOT', BASE_DIR / 'media'))
 SMS_PROVIDER = os.environ.get('SMS_PROVIDER', 'test')
 SMS_API_KEY = os.environ.get('SMS_API_KEY', '')
 SMS_SENDER = os.environ.get('SMS_SENDER') or None
-SMS_ENABLED = os.environ.get('SMS_ENABLED', '1') == '1'
+# روشن/خاموش کل سامانه‌ی پیامک؛ پیش‌فرض خاموش. فقط SMS_ENABLED=1 در تنظیمات سرور روشنش می‌کند.
+# (حالت هر مرحله — خودکار / با تأیید / خاموش — در «تنظیمات پیامک» پنل است.)
+SMS_ENABLED = os.environ.get('SMS_ENABLED', '0') == '1'
 GARAGE_NAME = os.environ.get('GARAGE_NAME', 'تعمیرگاه')
 
 # تشخیص پلاک سمت سرور (اختیاری) — توکن سرویس Plate Recognizer؛ خالی = غیرفعال

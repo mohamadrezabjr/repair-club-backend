@@ -124,6 +124,7 @@ class AuditAndMiscTests(TestCase):
         self.assertEqual(res.data['stats']['visit_count'], 1)
         self.assertEqual(len(res.data['visits']), 1)
 
+    @override_settings(SMS_ENABLED=True)
     def test_service_reminder_sent_once(self):
         soon = (timezone.localdate() + timedelta(days=2)).isoformat()
         self.c.patch(f'/garage/visits/{self.visit_id}/', {'status': 'delivered', 'next_service_date': soon}, format='json')
@@ -133,6 +134,7 @@ class AuditAndMiscTests(TestCase):
         self.assertEqual(logs.count(), 1)
         self.assertEqual(logs.get().recipient, '09127778899')
 
+    @override_settings(SMS_ENABLED=True)
     def test_ready_status_sends_sms(self):
         with self.captureOnCommitCallbacks(execute=True):
             self.c.patch(f'/garage/visits/{self.visit_id}/', {'status': 'ready'}, format='json')

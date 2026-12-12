@@ -1,6 +1,6 @@
 from datetime import timedelta
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -123,6 +123,7 @@ class AccountingFlowTests(TestCase):
             self.assertEqual(res.status_code, 200)
             self.assertTrue(res.content.decode('utf-8').startswith('﻿'))
 
+    @override_settings(SMS_ENABLED=True)
     def test_check_in_sms_logged(self):
         from notifications_app.models import NotificationLog
         # پیامک پذیرش بعد از commit ارسال می‌شود؛ در TestCase باید callbackها اجرا شوند
